@@ -1,0 +1,85 @@
+# Postgres on CloudNativePG (the platform's operator), in hel1 like every database
+# on the cluster (bisand/hetzner CLAUDE.md rule 12). Two instances on two boxes:
+# local-path disks only, so replication is what survives a lost box.
+#
+# CNPG makes the secret `postgres-app` (key `uri`) itself; the app reads its
+# DATABASE_URL from it, so there is no login secret to create by hand.
+#
+# Data is short-lived (purged 30 days after a gift is sent, a year at most), but
+# the WAL archive and nightly base backup still go to Hetzner Object Storage:
+# a lost database means givers never hear that their gift was opened.
+apiVersion: postgresql.cnpg.io/v1
+kind: Cluster
+metadata:
+  name: postgres
+spec:
+  instances: 2
+  # Ubuntu 26.04's AppArmor stops Postgres' processes signalling each other.
+  podSecurityContext:
+    runAsNonRoot: true
+    runAsUser: 26
+    runAsGroup: 26
+    fsGroup: 26
+    seccompProfile: { type: RuntimeDefault }
+    appArmorProfile: { type: Unconfined }
+  affinity:
+    nodeSelector: { glugg.no/site: hel1 }
+    podAntiAffinityType: required
+  storage: { size: 5Gi }
+  plugins:
+    - name: barman-cloud.cloudnative-pg.io
+      isWALArchiver: true
+      parameters:
+        barmanObjectName: postgres-s3
+        serverName: pengegave
+  bootstrap:
+    initdb:
+      database: pengegave
+      owner: pengegave
+  postgresql:
+    synchronous:
+      method: any
+      number: 1
+      dataDurability: preferred
+    parameters:
+      # Small on purpose: the boxes are 4 GB and shared with glugg and regnmed.
+      shared_buffers: 64MB
+      effective_cache_size: 256MB
+      work_mem: 4MB
+      max_connections: "100"
+      authentication_timeout: 10s
+  resources:
+    requests: { memory: 256Mi, cpu: 100m }
+    limits: { memory: 512Mi }
+---
+apiVersion: barmancloud.cnpg.io/v1
+kind: ObjectStore
+metadata:
+  name: postgres-s3
+spec:
+  retentionPolicy: "14d"
+  configuration:
+    destinationPath: s3://bogenhuset/cnpg
+    endpointURL: https://hel1.your-objectstorage.com
+    s3Credentials:
+      accessKeyId: { name: pengegave-db-s3, key: ACCESS_KEY_ID }
+      secretAccessKey: { name: pengegave-db-s3, key: ACCESS_SECRET_KEY }
+    wal: { compression: gzip }
+    data: { compression: gzip }
+  # Hetzner's S3 rejects the newer AWS SDK's default request checksums.
+  instanceSidecarConfiguration:
+    env:
+      - { name: AWS_REQUEST_CHECKSUM_CALCULATION, value: when_required }
+      - { name: AWS_RESPONSE_CHECKSUM_VALIDATION, value: when_required }
+---
+# 03:15, after glugg (02:30), regnmed test (02:45) and regnmed prod (03:00).
+apiVersion: postgresql.cnpg.io/v1
+kind: ScheduledBackup
+metadata:
+  name: postgres-daily
+spec:
+  schedule: "0 15 3 * * *"
+  backupOwnerReference: self
+  cluster: { name: postgres }
+  method: plugin
+  pluginConfiguration: { name: barman-cloud.cloudnative-pg.io }

@@ -5,15 +5,19 @@
 pub mod api;
 pub mod error;
 pub mod notify;
+pub mod page;
 pub mod token;
 
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use axum::Router;
-use sqlx::SqlitePool;
+use sqlx::{PgPool, postgres::PgListener};
 use tokio::sync::broadcast;
 
 use notify::DynNotifier;
+
+/// Postgres channel that carries `"{token} {status}"` between replicas.
+const CHANNEL: &str = "gift_status";
 
 /// A status change on a gift, broadcast to open recipient pages (SSE).
 #[derive(Debug, Clone)]
@@ -24,16 +28,17 @@ pub struct StatusEvent {
 
 #[derive(Clone)]
 pub struct AppState {
-    pub db: SqlitePool,
+    pub db: PgPool,
     pub notifier: DynNotifier,
+    /// Fed by [`listen`], so every replica sees every change.
     pub events: broadcast::Sender<StatusEvent>,
     /// Public base URL put into QR codes, e.g. "https://pengegave.eu".
     pub base_url: String,
 }
 
 impl AppState {
-    pub fn new(db: SqlitePool, notifier: DynNotifier, base_url: impl Into<String>) -> Self {
-        let (events, _) = broadcast::channel(256);
+    pub fn new(db: PgPool, notifier: DynNotifier, base_url: impl Into<String>) -> Self {
+        let (events, _) = broadcast::channel(1024);
         Self {
             db,
             notifier,
@@ -41,13 +46,39 @@ impl AppState {
             base_url: base_url.into(),
         }
     }
+
+    /// Tells every replica's SSE streams about a status change.
+    pub async fn publish(&self, token: &str, status: &str) -> Result<(), sqlx::Error> {
+        sqlx::query("SELECT pg_notify($1, $2)")
+            .bind(CHANNEL)
+            .bind(format!("{token} {status}"))
+            .execute(&self.db)
+            .await?;
+        Ok(())
+    }
+}
+
+/// Forwards Postgres notifications into `state.events`. Runs for the life of the process;
+/// `PgListener` reconnects on its own after a dropped connection.
+pub async fn listen(state: AppState) -> Result<(), sqlx::Error> {
+    let mut listener = PgListener::connect_with(&state.db).await?;
+    listener.listen(CHANNEL).await?;
+    loop {
+        let n = listener.recv().await?;
+        if let Some((token, status)) = n.payload().split_once(' ') {
+            let _ = state.events.send(StatusEvent {
+                token: token.into(),
+                status: status.into(),
+            });
+        }
+    }
 }
 
 pub fn app(state: AppState) -> Router {
-    api::router().with_state(state)
+    api::router().merge(page::router()).with_state(state)
 }
 
-pub async fn migrate(db: &SqlitePool) -> Result<(), sqlx::migrate::MigrateError> {
+pub async fn migrate(db: &PgPool) -> Result<(), sqlx::migrate::MigrateError> {
     sqlx::migrate!("./migrations").run(db).await
 }
 

@@ -1,0 +1,21 @@
+# pengegave on the shared Hetzner k3s cluster (bisand/hetzner). Flux applies this
+# folder as the tenant's `flux` ServiceAccount, admin in namespace `pengegave` only;
+# the namespace itself comes from the tenant stub in bisand/hetzner.
+#
+# Made by hand, never in git:
+#   kubectl -n pengegave create secret generic vapid --from-file=vapid.pem
+#     (openssl ecparam -name prime256v1 -genkey -noout -out vapid.pem; keep a copy:
+#      a new key invalidates every push subscription)
+#   kubectl -n pengegave create secret generic pengegave-db-s3 \
+#     --from-literal=ACCESS_KEY_ID=... --from-literal=ACCESS_SECRET_KEY=...
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: pengegave
+resources:
+  - postgres.yaml
+  - app.yaml
+images:
+  # Never a moving tag. CI pushes sha-<short> on every main build.
+  - name: pengegave
+    newName: ghcr.io/bisand/pengegave
+    newTag: sha-0000000

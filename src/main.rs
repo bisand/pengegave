@@ -1,7 +1,10 @@
-use std::{str::FromStr, sync::Arc};
+use std::sync::Arc;
 
-use pengegave::{AppState, app, migrate, notify::LogNotifier};
-use sqlx::sqlite::{SqliteConnectOptions, SqliteJournalMode, SqlitePoolOptions};
+use pengegave::{
+    AppState, app, listen, migrate,
+    notify::{DynNotifier, LogNotifier, WebPushNotifier},
+};
+use sqlx::postgres::PgPoolOptions;
 use tracing_subscriber::EnvFilter;
 
 #[tokio::main]
@@ -10,23 +13,54 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .with_env_filter(EnvFilter::try_from_default_env().unwrap_or_else(|_| "info".into()))
         .init();
 
-    let db_url = std::env::var("DATABASE_URL").unwrap_or_else(|_| "sqlite://pengegave.db".into());
-    let base_url = std::env::var("BASE_URL").unwrap_or_else(|_| "http://localhost:3000".into());
-    let addr = std::env::var("LISTEN_ADDR").unwrap_or_else(|_| "127.0.0.1:3000".into());
+    let env = |k: &str, default: &str| std::env::var(k).unwrap_or_else(|_| default.into());
+    let db_url = env(
+        "DATABASE_URL",
+        "postgres://pengegave:pengegave@localhost:5432/pengegave",
+    );
+    let base_url = env("BASE_URL", "http://localhost:3000");
+    let addr = env("LISTEN_ADDR", "127.0.0.1:3000");
+    let max_conn: u32 = env("DB_MAX_CONNECTIONS", "10").parse()?;
 
-    let opts = SqliteConnectOptions::from_str(&db_url)?
-        .create_if_missing(true)
-        .journal_mode(SqliteJournalMode::Wal)
-        .foreign_keys(true);
-    let db = SqlitePoolOptions::new().connect_with(opts).await?;
+    let db = PgPoolOptions::new()
+        .max_connections(max_conn)
+        .connect(&db_url)
+        .await?;
+    // Postgres serializes concurrent migrators with an advisory lock, so every replica may run this.
     migrate(&db).await?;
 
-    let state = AppState::new(db, Arc::new(LogNotifier), base_url);
+    let notifier: DynNotifier = match std::env::var("VAPID_KEY_FILE") {
+        Ok(path) => Arc::new(WebPushNotifier::new(
+            &std::fs::read(path)?,
+            env("VAPID_SUBJECT", &base_url),
+        )?),
+        Err(_) => {
+            tracing::warn!("VAPID_KEY_FILE not set: push notifications are only logged");
+            Arc::new(LogNotifier)
+        }
+    };
+
+    let state = AppState::new(db, notifier, base_url);
+    let listener_state = state.clone();
+    tokio::spawn(async move {
+        if let Err(e) = listen(listener_state).await {
+            // Without it SSE goes quiet on this replica; let the orchestrator restart us.
+            tracing::error!(error = %e, "LISTEN failed");
+            std::process::exit(1);
+        }
+    });
+
     let listener = tokio::net::TcpListener::bind(&addr).await?;
     tracing::info!("listening on {addr}");
     axum::serve(listener, app(state))
         .with_graceful_shutdown(async {
-            tokio::signal::ctrl_c().await.ok();
+            let mut term =
+                tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate())
+                    .expect("SIGTERM handler");
+            tokio::select! {
+                _ = tokio::signal::ctrl_c() => {}
+                _ = term.recv() => {}
+            }
         })
         .await?;
     Ok(())

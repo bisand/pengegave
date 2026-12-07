@@ -1,9 +1,15 @@
-//! Telling the giver that a gift was opened.
+//! Telling givers that a gift was opened.
 //!
-//! The push payload carries only the gift id. The PWA fetches the details itself,
-//! so nothing sensitive passes through Apple's or Google's push services.
+//! The push payload carries only the gift id. The app fetches the details itself,
+//! so nothing personal passes through Apple's, Google's or Mozilla's push services.
 
 use std::sync::Arc;
+
+use ct_codecs::{Base64UrlSafeNoPadding, Encoder};
+use web_push::{
+    ContentEncoding, PartialVapidSignatureBuilder, SubscriptionInfo, Urgency,
+    VapidSignatureBuilder, WebPushError, WebPushMessageBuilder,
+};
 
 #[derive(Debug, Clone)]
 pub struct PushTarget {
@@ -13,10 +19,16 @@ pub struct PushTarget {
 }
 
 pub trait Notifier: Send + Sync {
+    /// Must not block: called inside the request.
     fn gift_opened(&self, target: &PushTarget, gift_id: &str);
+
+    /// VAPID public key for the client's `pushManager.subscribe`, base64url.
+    fn public_key(&self) -> Option<String> {
+        None
+    }
 }
 
-/// Logs instead of sending. Replace with a Web Push (VAPID) implementation.
+/// Logs instead of sending. Used when no VAPID key is configured.
 pub struct LogNotifier;
 
 impl Notifier for LogNotifier {
@@ -26,3 +38,80 @@ impl Notifier for LogNotifier {
 }
 
 pub type DynNotifier = Arc<dyn Notifier>;
+
+/// Web Push with VAPID (RFC 8291 encryption, RFC 8292 auth). Cheap to clone.
+#[derive(Clone)]
+pub struct WebPushNotifier {
+    vapid: PartialVapidSignatureBuilder,
+    public_key: String,
+    /// `mailto:` or `https:` contact the push services may use.
+    subject: String,
+    http: reqwest::Client,
+}
+
+impl WebPushNotifier {
+    /// `pem` is a P-256 private key, e.g. from
+    /// `openssl ecparam -name prime256v1 -genkey -noout -out vapid.pem`.
+    pub fn new(pem: &[u8], subject: String) -> Result<Self, WebPushError> {
+        let vapid = VapidSignatureBuilder::from_pem_no_sub(pem)?;
+        let public_key = Base64UrlSafeNoPadding::encode_to_string(vapid.get_public_key())
+            .map_err(|_| WebPushError::InvalidCryptoKeys)?;
+        Ok(Self {
+            vapid,
+            public_key,
+            subject,
+            http: reqwest::Client::builder()
+                .timeout(std::time::Duration::from_secs(10))
+                .build()
+                .map_err(|_| WebPushError::Unspecified)?,
+        })
+    }
+
+    async fn send(&self, target: PushTarget, gift_id: String) -> Result<(), WebPushError> {
+        let info = SubscriptionInfo::new(target.endpoint, target.p256dh, target.auth);
+        let mut sig = self.vapid.clone().add_sub_info(&info);
+        sig.add_claim("sub", self.subject.as_str());
+        let payload = serde_json::json!({ "gift_id": gift_id }).to_string();
+        let mut msg = WebPushMessageBuilder::new(&info);
+        msg.set_payload(ContentEncoding::Aes128Gcm, payload.as_bytes());
+        msg.set_vapid_signature(sig.build()?);
+        msg.set_ttl(24 * 60 * 60);
+        msg.set_urgency(Urgency::High);
+        let req = web_push::request_builder::build_request::<Vec<u8>>(msg.build()?);
+
+        let mut out = self.http.post(req.uri().to_string());
+        for (k, v) in req.headers() {
+            out = out.header(k.as_str(), v.as_bytes());
+        }
+        let res = out
+            .body(req.into_body())
+            .send()
+            .await
+            .map_err(|_| WebPushError::Unspecified)?;
+        let status = http02_status(res.status().as_u16());
+        let body = res.bytes().await.unwrap_or_default().to_vec();
+        web_push::request_builder::parse_response(status, body)
+    }
+}
+
+/// web-push speaks http 0.2, reqwest http 1.
+fn http02_status(code: u16) -> http02::StatusCode {
+    http02::StatusCode::from_u16(code).unwrap_or(http02::StatusCode::INTERNAL_SERVER_ERROR)
+}
+
+impl Notifier for WebPushNotifier {
+    fn gift_opened(&self, target: &PushTarget, gift_id: &str) {
+        let (this, target, gift_id) = (self.clone(), target.clone(), gift_id.to_string());
+        tokio::spawn(async move {
+            // shortcut: a gone subscription (404/410) is only logged; clear it in the
+            // device row when the purge job lands.
+            if let Err(e) = this.send(target, gift_id.clone()).await {
+                tracing::warn!(gift_id, error = %e, "push failed");
+            }
+        });
+    }
+
+    fn public_key(&self) -> Option<String> {
+        Some(self.public_key.clone())
+    }
+}

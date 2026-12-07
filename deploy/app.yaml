@@ -1,0 +1,109 @@
+# The app is stateless: any replica serves any request, and status changes reach
+# every replica's SSE streams through Postgres LISTEN/NOTIFY. Scale with `replicas`.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: pengegave
+spec:
+  replicas: 2
+  selector:
+    matchLabels: { app: pengegave }
+  template:
+    metadata:
+      labels: { app: pengegave }
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        seccompProfile: { type: RuntimeDefault }
+      topologySpreadConstraints:
+        - maxSkew: 1
+          topologyKey: kubernetes.io/hostname
+          whenUnsatisfiable: ScheduleAnyway
+          labelSelector:
+            matchLabels: { app: pengegave }
+      affinity:
+        # Beside the database (rule 12), but still schedulable if hel1 is full.
+        nodeAffinity:
+          preferredDuringSchedulingIgnoredDuringExecution:
+            - weight: 100
+              preference:
+                matchExpressions:
+                  - { key: glugg.no/site, operator: In, values: [hel1] }
+      containers:
+        - name: pengegave
+          image: pengegave
+          ports: [{ name: http, containerPort: 3000 }]
+          env:
+            - name: DATABASE_URL
+              valueFrom: { secretKeyRef: { name: postgres-app, key: uri } }
+            - { name: BASE_URL, value: https://pengegave.eu }
+            - { name: DB_MAX_CONNECTIONS, value: "10" }
+            - { name: VAPID_KEY_FILE, value: /vapid/vapid.pem }
+            - { name: VAPID_SUBJECT, value: https://pengegave.eu }
+          volumeMounts:
+            - { name: vapid, mountPath: /vapid, readOnly: true }
+          readinessProbe:
+            httpGet: { path: /healthz, port: http }
+            periodSeconds: 5
+          livenessProbe:
+            httpGet: { path: /healthz, port: http }
+            periodSeconds: 20
+          resources:
+            requests: { memory: 32Mi, cpu: 25m }
+            limits: { memory: 128Mi }
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: { drop: [ALL] }
+      volumes:
+        - name: vapid
+          secret: { secretName: vapid }
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: pengegave
+spec:
+  minAvailable: 1
+  selector:
+    matchLabels: { app: pengegave }
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: pengegave
+spec:
+  selector: { app: pengegave }
+  ports: [{ name: http, port: 80, targetPort: http }]
+---
+# TLS from the platform's ClusterIssuer `letsencrypt` (HTTP-01 via Traefik). The
+# hosts' DNS must point at the Floating IP 65.109.248.196 before a certificate issues.
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: pengegave
+  annotations:
+    cert-manager.io/cluster-issuer: letsencrypt
+    traefik.ingress.kubernetes.io/router.middlewares: pengegave-redirect-https@kubernetescrd
+spec:
+  tls:
+    - hosts: [pengegave.eu]
+      secretName: pengegave-tls
+  rules:
+    - host: pengegave.eu
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service: { name: pengegave, port: { name: http } }
+---
+apiVersion: traefik.io/v1alpha1
+kind: Middleware
+metadata:
+  name: redirect-https
+spec:
+  redirectScheme:
+    scheme: https
+    permanent: true

@@ -35,15 +35,20 @@ Alt skrives i Rust. Det eneste unntaket er service workeren, siden nettleseren k
 
 | Del | Valg | Status |
 | --- | --- | --- |
-| API | Rust, axum 0.8 | Ferdig (`src/api.rs`) |
-| Database | SQLite (WAL) via `sqlx` | Ferdig (`migrations/`) |
-| Giver-app | Leptos-PWA på `/app` | Ikke startet |
-| Mottakerside | Leptos-rute `/g/{token}`, server-rendret | Ikke startet |
-| Varsler | Web Push med VAPID (crate `web-push`) | Grensesnitt klart, `LogNotifier` i bruk |
-| Sanntid | Server-Sent Events | Ferdig (`/api/g/{token}/events`) |
+| API | Rust, axum 0.8, tilstandsløs | Ferdig (`src/api.rs`) |
+| Database | PostgreSQL via `sqlx` (CloudNativePG i drift) | Ferdig (`migrations/`) |
+| Mottakerside | Server-rendret HTML på `/g/{token}`, ett CSS-ark, ingen JS; åpning med CSS-animasjon og en syntetisert lyd | Ferdig (`src/page.rs`) |
+| Giver-app | PWA på `/app` (Rust/WASM) | Ikke startet |
+| Varsler | Web Push med VAPID (`web-push` for kryptering, `reqwest`/rustls for sending) | Ferdig (`src/notify.rs`) |
+| Sanntid | Server-Sent Events, fordelt mellom replikaer med Postgres `LISTEN/NOTIFY` | Ferdig (`/api/g/{token}/events`) |
 | QR | crate `qrcode`, SVG | Ferdig |
 | Service worker | `sw.js`, ca. 30 linjer JS | Ikke startet |
-| Drift | Én binær på en VPS i EØS, Caddy for TLS | Ikke startet |
+| Native apper | iOS og Android rundt samme web-UI (Tauri 2), native push | Ikke startet |
+| Drift | Statisk musl-binær i scratch-image, Hetzner-klyngen (k3s, Flux) | Manifester i `deploy/`, ikke rullet ut |
+
+## Skalering
+
+Appen holder ingen tilstand. Alle replikaer kan svare på alle kall, og statusendringer går via `pg_notify` til SSE-strømmene på hver replika. Skaler med `replicas` i `deploy/app.yaml`; hver replika bruker høyst `DB_MAX_CONNECTIONS` (standard 10) pluss én lytteforbindelse. Mottakersiden er én HTML-side på ca. 2 kB pluss et CSS-ark og en lydfil som caches.
 
 På iPhone kommer Web Push bare når PWA-en er lagt til på Hjem-skjermen (iOS 16.4 og nyere).
 
@@ -55,21 +60,37 @@ Giverens kall krever `Authorization: Bearer <device_id>.<secret>`. Mottakerens k
 | --- | --- | --- |
 | `POST /api/devices` | Giver | Oppretter en enhet og returnerer bearer-nøkkelen (vises bare én gang) |
 | `PUT /api/devices/me/push` | Giver | Lagrer eller fornyer Web Push-abonnementet |
-| `POST /api/gifts` | Giver | Lager en gave og returnerer token og URL |
-| `GET /api/gifts` | Giver | Lister egne gaver med status |
-| `GET /api/gifts/{id}` | Giver | Én gave |
-| `GET /api/gifts/{id}/qr.svg` | Giver | QR-koden for utskrift |
-| `POST /api/gifts/{id}/sent` | Giver | Markerer gaven som vippset |
-| `DELETE /api/gifts/{id}` | Giver | Avbryter gaven |
-| `GET /api/g/{token}` | Mottaker | Tema, melding, mottakernavn og status; innholdet skjules før `unlock_at` |
-| `POST /api/g/{token}/open` | Mottaker | Åpner gaven; første kall sender varsel, senere kall gjør ingenting |
+| `GET /api/push/key` | Giver | VAPID-nøkkelen til `pushManager.subscribe` |
+| `POST /api/gifts` | Giver | Lager en gave (med `spleis` for å la andre bli med) |
+| `GET /api/gifts` | Giver | Gaver enheten har laget eller blitt med i |
+| `GET /api/gifts/{id}` | Giver | Én gave, slik denne giveren ser den |
+| `GET /api/gifts/{id}/qr.svg` | Arrangør | QR-koden for utskrift |
+| `POST /api/gifts/{id}/sent` | Giver | Markerer egen andel som vippset |
+| `DELETE /api/gifts/{id}` | Arrangør | Avbryter gaven |
+| `GET /api/join/{join_token}` | Alle | Hvem gaven er til, arrangør, min/maks, frist; ingen beløp |
+| `POST /api/join/{join_token}` | Giver | Blir med i spleisen med navn og beløp |
+| `GET /api/g/{token}` | Mottaker | Tema, innpakning og status; beløp, givere og melding først etter åpning |
+| `POST /api/g/{token}/open` | Mottaker | Åpner gaven; første kall varsler alle givere, senere kall gjør ingenting |
 | `GET /api/g/{token}/events` | Mottaker | SSE-strøm med statusendringer |
+| `GET /g/{token}`, `POST /g/{token}/open` | Mottaker | Nettsiden QR-koden åpner |
+
+## Spleis
+
+En gave har én arrangør og én eller flere givere. En vanlig gave er en spleis med én giver.
+
+1. Arrangøren lager gaven med sitt eget beløp og eventuelt `spleis: {min_nok, max_nok, deadline}`, og får en `join_url` å dele.
+2. Andre blir med med navn og beløp innenfor min/maks, til fristen er ute eller gaven er åpnet.
+3. Hver giver ser bare sitt eget beløp og antall givere. Ingen ser andres andel, heller ikke arrangøren.
+4. Når mottakeren åpner, får alle givere push, og alle ser totalen. Mottakeren ser totalen og alle navnene.
+5. Hver giver vippser sin andel selv og markerer den som sendt. Gaven blir `sent` når alle andeler er sendt. I en spleis kan ingen markere før gaven er åpnet, siden totalen først da er endelig.
+
+Bare arrangøren får mottakerens QR-kode, så ingen andre kan åpne gaven på mottakerens vegne.
 
 Varselet inneholder bare `gift_id`. Service workeren åpner `/app/gift/{id}`, og appen henter detaljene der.
 
 ## Status
 
-`created` → `opened` → `sent`, eller `created`/`opened` → `cancelled`. Overgangene er betingede `UPDATE ... WHERE status = ?`, så en dobbel skanning gir aldri to varsler.
+`created` → `opened` → `sent`, eller `created`/`opened` → `cancelled`. Overgangene er betingede `UPDATE ... WHERE status = $n`, så en dobbel skanning gir aldri to varsler. Å bli med i en spleis tar `FOR SHARE` på gaven, så ingen blir med i en gave som åpnes i samme øyeblikk.
 
 ## Sikkerhet og personvern
 
@@ -78,7 +99,8 @@ Varselet inneholder bare `gift_id`. Service workeren åpner `/app/gift/{id}`, og
 - **Låst til dato:** `unlock_at` håndheves på serveren.
 - **Enhetsnøkkel:** 256 bit, lagres i IndexedDB hos giveren og bare som SHA-256 på serveren.
 - **Rate limiting:** `tower-governor` på de offentlige rutene (ikke lagt inn ennå).
-- **Persondata:** Bare mottakernavn og melding. Slettes 30 dager etter `sent`, ellers etter ett år (`purge_after`; slettejobben er ikke laget ennå).
+- **Mottakersiden:** Streng CSP (`default-src 'none'`), alt brukerinnhold HTML-escapet, ingen skript.
+- **Persondata:** Bare navn giverne skriver og meldingen. Slettes 30 dager etter `sent`, ellers etter ett år (`purge_after`; slettejobben er ikke laget ennå).
 - **Navn:** «Vipps» brukes bare beskrivende, aldri i logo eller merkevare.
 
 ## Overgangen til Vipps
@@ -91,6 +113,6 @@ Overgangen er udokumentert og må testes. Knappen «Vippse 500 kr til Mormor»:
 
 ## Åpne spørsmål
 
-- Skal beløpet vises for mottakeren, eller bare «Du har fått en pengegave»?
 - Hva gjør giveren uten push? E-postvarsel krever at vi lagrer e-postadresser.
-- Skal én QR-kode kunne ha flere givere (spleis)?
+- Lyden spilles med `autoplay` etter at mottakeren har trykket. Chrome tillater det som regel, Safari på iPhone ikke. Lyd på iPhone krever et lite WASM-skript som spiller lyden i selve trykket.
+- Låste gaver viser ikke datoen de kan åpnes, fordi siden ikke har JS for lokal tid.
