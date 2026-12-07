@@ -4,6 +4,8 @@ on:
   push:
     branches: [main]
   pull_request:
+  # To rerun by hand when a push event goes missing: gh workflow run CI
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -38,7 +40,7 @@ jobs:
   # tagged sha-<short>. deploy/kustomization.yaml pins the tag; bump it by hand.
   image:
     needs: test
-    if: github.event_name == 'push'
+    if: github.event_name != 'pull_request'
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
