@@ -41,6 +41,9 @@ pub fn router() -> Router<AppState> {
         .route("/api/devices", post(create_device))
         .route("/api/devices/me/push", put(set_push))
         .route("/api/push/key", get(push_key))
+        .route("/api/login", post(login_start))
+        .route("/api/login/verify", post(login_verify))
+        .route("/api/logout", post(logout))
         .route("/api/gifts", post(create_gift).get(list_gifts))
         .route("/api/gifts/{id}", get(get_gift).delete(cancel_gift))
         .route("/api/gifts/{id}/qr.svg", get(gift_qr))
@@ -59,6 +62,10 @@ pub const DEVICE_COOKIE: &str = "pg_enhet";
 /// The calling giver's device, from `Authorization: Bearer` or the device cookie.
 pub struct Device {
     pub id: String,
+    /// Owns the gifts. Shared by every device logged in with the same email.
+    pub account_id: String,
+    /// Logged in with an email code, as opposed to an anonymous device account.
+    pub signed_in: bool,
 }
 
 impl FromRequestParts<AppState> for Device {
@@ -88,16 +95,23 @@ pub async fn authenticate(s: &AppState, headers: &HeaderMap) -> ApiResult<Option
     let Some((id, secret)) = header.or_else(cookie).and_then(|b| b.split_once('.')) else {
         return Ok(None);
     };
-    let stored: Option<String> = sqlx::query_scalar("SELECT secret_hash FROM device WHERE id = $1")
-        .bind(id)
-        .fetch_optional(&s.db)
-        .await?;
+    let stored: Option<(String, String, bool)> = sqlx::query_as(
+        "SELECT d.secret_hash, d.account_id, a.email_hash IS NOT NULL \
+         FROM device d JOIN account a ON a.id = d.account_id WHERE d.id = $1",
+    )
+    .bind(id)
+    .fetch_optional(&s.db)
+    .await?;
     Ok(stored
-        .filter(|hash| constant_eq(hash.as_bytes(), token::hash_secret(secret).as_bytes()))
-        .map(|_| Device { id: id.to_string() }))
+        .filter(|(hash, ..)| constant_eq(hash.as_bytes(), token::hash_secret(secret).as_bytes()))
+        .map(|(_, account_id, signed_in)| Device {
+            id: id.to_string(),
+            account_id,
+            signed_in,
+        }))
 }
 
-fn constant_eq(a: &[u8], b: &[u8]) -> bool {
+pub(crate) fn constant_eq(a: &[u8], b: &[u8]) -> bool {
     a.len() == b.len() && a.iter().zip(b).fold(0u8, |acc, (x, y)| acc | (x ^ y)) == 0
 }
 
@@ -129,23 +143,48 @@ pub struct NewDevice {
     pub bearer: String,
 }
 
-pub async fn new_device(s: &AppState) -> ApiResult<NewDevice> {
+/// A device with an anonymous account of its own.
+pub async fn new_device(s: &AppState) -> ApiResult<(NewDevice, Device)> {
     let id = uuid::Uuid::now_v7().to_string();
     let secret = token::device_secret();
-    sqlx::query("INSERT INTO device (id, secret_hash, created_at) VALUES ($1, $2, $3)")
+    let mut tx = s.db.begin().await?;
+    let account_id = new_account(&mut tx).await?;
+    sqlx::query(
+        "INSERT INTO device (id, account_id, secret_hash, created_at) VALUES ($1, $2, $3, $4)",
+    )
+    .bind(&id)
+    .bind(&account_id)
+    .bind(token::hash_secret(&secret))
+    .bind(now())
+    .execute(&mut *tx)
+    .await?;
+    tx.commit().await?;
+    let dev = Device {
+        id: id.clone(),
+        account_id,
+        signed_in: false,
+    };
+    Ok((
+        NewDevice {
+            bearer: format!("{id}.{secret}"),
+            device_id: id,
+        },
+        dev,
+    ))
+}
+
+pub(crate) async fn new_account(tx: &mut sqlx::PgConnection) -> ApiResult<String> {
+    let id = uuid::Uuid::now_v7().to_string();
+    sqlx::query("INSERT INTO account (id, created_at) VALUES ($1, $2)")
         .bind(&id)
-        .bind(token::hash_secret(&secret))
         .bind(now())
-        .execute(&s.db)
+        .execute(tx)
         .await?;
-    Ok(NewDevice {
-        bearer: format!("{id}.{secret}"),
-        device_id: id,
-    })
+    Ok(id)
 }
 
 async fn create_device(State(s): State<AppState>) -> ApiResult<impl IntoResponse> {
-    Ok((StatusCode::CREATED, Json(new_device(&s).await?)))
+    Ok((StatusCode::CREATED, Json(new_device(&s).await?.0)))
 }
 
 /// The browser's own `PushSubscription.toJSON()` shape.
@@ -186,6 +225,41 @@ async fn push_key(State(s): State<AppState>) -> ApiResult<String> {
     s.notifier.public_key().ok_or(ApiError::NotFound)
 }
 
+// ---------- login ----------
+
+#[derive(Deserialize)]
+struct LoginStart {
+    email: String,
+}
+
+async fn login_start(
+    State(s): State<AppState>,
+    dev: Device,
+    Json(l): Json<LoginStart>,
+) -> ApiResult<StatusCode> {
+    crate::login::start(&s, &dev, &l.email).await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+#[derive(Deserialize)]
+struct LoginVerify {
+    code: String,
+}
+
+async fn login_verify(
+    State(s): State<AppState>,
+    dev: Device,
+    Json(l): Json<LoginVerify>,
+) -> ApiResult<StatusCode> {
+    crate::login::verify(&s, &dev, &l.code).await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+async fn logout(State(s): State<AppState>, dev: Device) -> ApiResult<StatusCode> {
+    crate::login::logout(&s, &dev).await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
 // ---------- gifts (givers) ----------
 
 /// A gift as one giver sees it.
@@ -219,20 +293,20 @@ pub struct GiftView {
 
 /// $1 = device id, $2 = base URL.
 const VIEW: &str = "SELECT g.id, g.recipient_label, g.message, g.theme, g.wrapping, g.unlock_at, \
-     g.status, g.opened_at, g.sent_at, g.created_at, g.device_id = c.device_id AS is_organizer, \
+     g.status, g.opened_at, g.sent_at, g.created_at, g.account_id = c.account_id AS is_organizer, \
      c.from_label, c.amount_nok AS my_amount_nok, c.sent_at AS my_sent_at, \
      (SELECT COUNT(*) FROM contribution x WHERE x.gift_id = g.id) AS givers, \
      CASE WHEN g.status IN ('opened', 'sent') THEN \
        (SELECT SUM(x.amount_nok)::BIGINT FROM contribution x WHERE x.gift_id = g.id) END AS total_nok, \
-     CASE WHEN g.device_id = c.device_id THEN g.token END AS token, \
-     CASE WHEN g.device_id = c.device_id THEN $2 || '/g/' || g.token END AS url, \
-     CASE WHEN g.device_id = c.device_id THEN $2 || '/app/join/' || g.join_token END AS join_url, \
+     CASE WHEN g.account_id = c.account_id THEN g.token END AS token, \
+     CASE WHEN g.account_id = c.account_id THEN $2 || '/g/' || g.token END AS url, \
+     CASE WHEN g.account_id = c.account_id THEN $2 || '/app/join/' || g.join_token END AS join_url, \
      g.min_nok, g.max_nok, g.join_deadline \
-     FROM gift g JOIN contribution c ON c.gift_id = g.id AND c.device_id = $1";
+     FROM gift g JOIN contribution c ON c.gift_id = g.id AND c.account_id = $1";
 
 pub async fn view(s: &AppState, dev: &Device, id: &str) -> ApiResult<GiftView> {
     sqlx::query_as(&format!("{VIEW} WHERE g.id = $3"))
-        .bind(&dev.id)
+        .bind(&dev.account_id)
         .bind(&s.base_url)
         .bind(id)
         .fetch_optional(&s.db)
@@ -314,13 +388,13 @@ pub async fn create(s: &AppState, dev: &Device, g: NewGift) -> ApiResult<GiftVie
     let id = uuid::Uuid::now_v7().to_string();
     let mut tx = s.db.begin().await?;
     sqlx::query(
-        "INSERT INTO gift (id, token, device_id, recipient_label, message, theme, wrapping, \
+        "INSERT INTO gift (id, token, account_id, recipient_label, message, theme, wrapping, \
          unlock_at, status, created_at, purge_after, join_token, min_nok, max_nok, join_deadline) \
          VALUES ($1, $2, $3, $4, $5, $6, $7, $8, 'created', $9, $10, $11, $12, $13, $14)",
     )
     .bind(&id)
     .bind(token::gift_token())
-    .bind(&dev.id)
+    .bind(&dev.account_id)
     .bind(label)
     .bind(&g.message)
     .bind(&g.theme)
@@ -335,11 +409,11 @@ pub async fn create(s: &AppState, dev: &Device, g: NewGift) -> ApiResult<GiftVie
     .execute(&mut *tx)
     .await?;
     sqlx::query(
-        "INSERT INTO contribution (gift_id, device_id, from_label, amount_nok, created_at) \
+        "INSERT INTO contribution (gift_id, account_id, from_label, amount_nok, created_at) \
          VALUES ($1, $2, $3, $4, $5)",
     )
     .bind(&id)
-    .bind(&dev.id)
+    .bind(&dev.account_id)
     .bind(from)
     .bind(g.amount_nok)
     .bind(t)
@@ -358,7 +432,7 @@ pub async fn list(s: &AppState, dev: &Device) -> ApiResult<Vec<GiftView>> {
     // shortcut: newest 200 only, add paging when a device has more.
     Ok(
         sqlx::query_as(&format!("{VIEW} ORDER BY g.created_at DESC LIMIT 200"))
-            .bind(&dev.id)
+            .bind(&dev.account_id)
             .bind(&s.base_url)
             .fetch_all(&s.db)
             .await?,
@@ -402,12 +476,12 @@ pub async fn send_share(s: &AppState, dev: &Device, id: &str) -> ApiResult<GiftV
     let t = now();
     let done = sqlx::query(
         "UPDATE contribution c SET sent_at = $1 FROM gift g \
-         WHERE c.gift_id = $2 AND c.device_id = $3 AND c.sent_at IS NULL AND g.id = c.gift_id \
+         WHERE c.gift_id = $2 AND c.account_id = $3 AND c.sent_at IS NULL AND g.id = c.gift_id \
          AND (g.status = 'opened' OR (g.status = 'created' AND g.join_token IS NULL))",
     )
     .bind(t)
     .bind(id)
-    .bind(&dev.id)
+    .bind(&dev.account_id)
     .execute(&s.db)
     .await?;
     if done.rows_affected() == 0 {
@@ -448,10 +522,10 @@ async fn cancel_gift(
 pub async fn cancel(s: &AppState, dev: &Device, id: &str) -> ApiResult<()> {
     let done = sqlx::query(
         "UPDATE gift SET status = 'cancelled' \
-         WHERE id = $1 AND device_id = $2 AND status IN ('created', 'opened')",
+         WHERE id = $1 AND account_id = $2 AND status IN ('created', 'opened')",
     )
     .bind(id)
-    .bind(&dev.id)
+    .bind(&dev.account_id)
     .execute(&s.db)
     .await?;
     if done.rows_affected() == 0 {
@@ -490,7 +564,7 @@ pub async fn preview(s: &AppState, jt: &str) -> ApiResult<JoinPreview> {
         "SELECT g.recipient_label, c.from_label AS organizer, g.theme, g.wrapping, \
          g.min_nok, g.max_nok, g.join_deadline, \
          (g.status = 'created' AND (g.join_deadline IS NULL OR g.join_deadline > $2)) AS open \
-         FROM gift g JOIN contribution c ON c.gift_id = g.id AND c.device_id = g.device_id \
+         FROM gift g JOIN contribution c ON c.gift_id = g.id AND c.account_id = g.account_id \
          WHERE g.join_token = $1 AND g.status != 'cancelled'",
     )
     .bind(jt)
@@ -530,13 +604,13 @@ pub async fn join_gift(s: &AppState, dev: &Device, jt: &str, j: Join) -> ApiResu
     check_amount(j.amount_nok, min, max)?;
     // FOR SHARE waits for a concurrent open, so nobody joins a gift that is already opened.
     let done = sqlx::query(
-        "INSERT INTO contribution (gift_id, device_id, from_label, amount_nok, created_at) \
+        "INSERT INTO contribution (gift_id, account_id, from_label, amount_nok, created_at) \
          SELECT id, $2, $3, $4, $5 FROM gift WHERE id = $1 AND status = 'created' \
          AND (join_deadline IS NULL OR join_deadline > $5) FOR SHARE \
          ON CONFLICT DO NOTHING",
     )
     .bind(&id)
-    .bind(&dev.id)
+    .bind(&dev.account_id)
     .bind(from)
     .bind(j.amount_nok)
     .bind(now())
@@ -593,7 +667,7 @@ pub async fn find_public(s: &AppState, tok: &str) -> ApiResult<PublicGift> {
     } else {
         g.from = sqlx::query_scalar(
             "SELECT c.from_label FROM contribution c JOIN gift g ON g.id = c.gift_id \
-             WHERE c.gift_id = $1 ORDER BY c.device_id = g.device_id DESC, c.created_at, c.from_label",
+             WHERE c.gift_id = $1 ORDER BY c.account_id = g.account_id DESC, c.created_at, c.from_label",
         )
         .bind(&g.id)
         .fetch_all(&s.db)
@@ -618,7 +692,7 @@ pub async fn open(s: &AppState, tok: &str) -> ApiResult<PublicGift> {
     if opened.rows_affected() == 1 {
         let targets: Vec<(String, String, String)> = sqlx::query_as(
             "SELECT d.push_endpoint, d.push_p256dh, d.push_auth \
-             FROM contribution c JOIN device d ON d.id = c.device_id \
+             FROM contribution c JOIN device d ON d.account_id = c.account_id \
              WHERE c.gift_id = $1 AND d.push_endpoint IS NOT NULL \
              AND d.push_p256dh IS NOT NULL AND d.push_auth IS NOT NULL",
         )

@@ -5,6 +5,8 @@
 pub mod api;
 pub mod app;
 pub mod error;
+pub mod login;
+pub mod mail;
 pub mod notify;
 pub mod page;
 pub mod token;
@@ -15,6 +17,7 @@ use axum::Router;
 use sqlx::{PgPool, postgres::PgListener};
 use tokio::sync::broadcast;
 
+use mail::{DynMailer, LogMailer};
 use notify::DynNotifier;
 
 /// Postgres channel that carries `"{token} {status}"` between replicas.
@@ -35,6 +38,10 @@ pub struct AppState {
     pub events: broadcast::Sender<StatusEvent>,
     /// Public base URL put into QR codes, e.g. "https://pengegave.eu".
     pub base_url: String,
+    pub mailer: DynMailer,
+    /// HMAC key for `account.email_hash`. Must stay the same forever and on every
+    /// replica: a new key makes every address look new.
+    pub email_key: std::sync::Arc<[u8]>,
 }
 
 impl AppState {
@@ -45,6 +52,8 @@ impl AppState {
             notifier,
             events,
             base_url: base_url.into(),
+            mailer: std::sync::Arc::new(LogMailer),
+            email_key: std::sync::Arc::from(&b"dev-only-email-key"[..]),
         }
     }
 

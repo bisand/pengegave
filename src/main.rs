@@ -1,7 +1,9 @@
 use std::sync::Arc;
 
 use pengegave::{
-    AppState, app, listen, migrate,
+    AppState, app, listen,
+    mail::Postbud,
+    migrate,
     notify::{DynNotifier, LogNotifier, WebPushNotifier},
 };
 use sqlx::postgres::PgPoolOptions;
@@ -40,7 +42,22 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         }
     };
 
-    let state = AppState::new(db, notifier, base_url);
+    let mut state = AppState::new(db, notifier, base_url);
+    match std::env::var("EMAIL_HASH_KEY") {
+        Ok(k) if k.len() >= 32 => state.email_key = Arc::from(k.into_bytes()),
+        Ok(_) => return Err("EMAIL_HASH_KEY must be at least 32 characters".into()),
+        Err(_) => tracing::warn!("EMAIL_HASH_KEY not set: using the dev key"),
+    }
+    if let (Ok(url), Ok(key)) = (std::env::var("POSTBUD_URL"), std::env::var("POSTBUD_KEY")) {
+        state.mailer = Arc::new(Postbud {
+            url,
+            key,
+            from: env("MAIL_FROM", "Pengegave <no-reply@pengegave.eu>"),
+            http: reqwest::Client::builder()
+                .timeout(std::time::Duration::from_secs(10))
+                .build()?,
+        });
+    }
     let listener_state = state.clone();
     tokio::spawn(async move {
         if let Err(e) = listen(listener_state).await {

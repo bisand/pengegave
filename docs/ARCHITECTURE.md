@@ -6,7 +6,7 @@ Pengegave er en budtjeneste, ikke en betalingstjeneste. QR-koden varsler giveren
 
 - **Ingen telefonnumre.** Giveren vet hvem gaven er til og velger mottakeren selv i Vipps. Systemet lagrer bare et navn giveren skriver, for eksempel «Mormor».
 - **Ingen penger gjennom systemet.** Ingen betalingslisens, ingen Vipps-avtale og ingen avregning. Beløpet er bare tekst i et varsel.
-- **Ingen kontoer.** Giverens enhet får en hemmelig nøkkel ved første bruk. Det er alt som trengs for å eie gaver og få varsler.
+- **Kontoer uten persondata.** Giverens enhet får en hemmelig nøkkel og en anonym konto ved første bruk. Vil man se gavene på flere enheter, logger man inn med e-post og en engangskode. Vi lagrer bare en HMAC av adressen, ikke selve adressen.
 - **Misbruk koster lite.** Den som skanner en kode, kan bare utløse et varsel. Pengene går alltid til personen giveren selv velger i Vipps.
 
 ## Flyt
@@ -61,6 +61,9 @@ Giverens kall krever `Authorization: Bearer <device_id>.<secret>`. Mottakerens k
 | `POST /api/devices` | Giver | Oppretter en enhet og returnerer bearer-nøkkelen (vises bare én gang) |
 | `PUT /api/devices/me/push` | Giver | Lagrer eller fornyer Web Push-abonnementet |
 | `GET /api/push/key` | Giver | VAPID-nøkkelen til `pushManager.subscribe` |
+| `POST /api/login` | Giver | Sender en sekssifret kode til e-posten |
+| `POST /api/login/verify` | Giver | Sjekker koden og kobler enheten til kontoen |
+| `POST /api/logout` | Giver | Gir enheten en ny anonym konto |
 | `POST /api/gifts` | Giver | Lager en gave (med `spleis` for å la andre bli med) |
 | `GET /api/gifts` | Giver | Gaver enheten har laget eller blitt med i |
 | `GET /api/gifts/{id}` | Giver | Én gave, slik denne giveren ser den |
@@ -79,7 +82,16 @@ Giverens kall krever `Authorization: Bearer <device_id>.<secret>`. Mottakerens k
 - **Enhet:** Første innsending lager en enhet og lagrer nøkkelen i en HttpOnly-cookie (`SameSite=Lax`, to år). JSON-API-et godtar både cookien og `Authorization: Bearer`, så service workeren og native apper bruker samme API.
 - **Sider:** `/app` (dine gaver), `/app/ny`, `/app/gave/{id}` (QR, lenker, Vipps, «Jeg har sendt»), `/app/join/{join_token}`.
 - **Varsler:** Knappen spør om tillatelse i selve trykket (Safari krever det), abonnerer med VAPID-nøkkelen og sender abonnementet til `PUT /api/devices/me/push`. Service workeren henter detaljene med cookien og viser «Mormor har åpnet gaven! 1 500 kr til sammen …».
-- **iPhone:** Web Push virker bare når appen er lagt til på Hjem-skjermen, og den har egne cookies. Gaver laget i Safari vises derfor ikke i hjem-skjerm-appen. Legg til appen først. Native apper løser dette.
+- **iPhone:** Web Push virker bare når appen er lagt til på Hjem-skjermen, og den har egne cookies. Logg inn i hjem-skjerm-appen med samme e-post, så kommer gavene fra Safari med.
+
+## Innlogging
+
+- **Konto:** Gaver og andeler eies av en konto, og enheter hører til en konto. Varsler går til alle enhetene på kontoen.
+- **Kode:** `POST /api/login` sender en sekssifret kode via postbud (klyngens e-posttjeneste). Koden gjelder i 15 minutter og tåler fem feil forsøk.
+- **Grenser mot misbruk:** Én kode per enhet i minuttet og høyst fem per adresse i timen, så ingen kan oversvømme andres innboks.
+- **Adressen:** Den brukes bare til å sende koden. Databasen har `HMAC-SHA256(EMAIL_HASH_KEY, adresse)`, som finner kontoen igjen, men ikke kan gjøres om til en adresse. Derfor kan vi heller ikke sende e-post senere uten at brukeren skriver adressen på nytt.
+- **Sammenslåing:** En anonym enhet som logger inn, tar med seg gavene sine inn i kontoen. En enhet som allerede er logget inn på en annen adresse, bytter konto uten å ta med noe.
+- **Utlogging:** Enheten får en ny anonym konto, og gavene blir værende på e-postkontoen.
 
 ## Spleis
 
@@ -120,6 +132,6 @@ Overgangen er udokumentert og må testes. Knappen «Vippse 500 kr til Mormor»:
 
 ## Åpne spørsmål
 
-- Hva gjør giveren uten push? E-postvarsel krever at vi lagrer e-postadresser.
+- Hva gjør giveren uten push? E-postvarsel krever at vi lagrer selve adressen, ikke bare HMAC-en.
 - Lyden spilles med `autoplay` etter at mottakeren har trykket. Chrome tillater det som regel, Safari på iPhone ikke. Lyd på iPhone krever et lite WASM-skript som spiller lyden i selve trykket.
 - Låste gaver viser ikke datoen de kan åpnes, fordi siden ikke har JS for lokal tid.

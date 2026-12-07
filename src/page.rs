@@ -367,6 +367,8 @@ summary{cursor:pointer;font-weight:600}
 .tall{display:flex;gap:12px;margin:16px 0}
 .tall div{flex:1;padding:12px;border-radius:12px;background:rgba(255,255,255,.08)}
 .tall b{display:block;font-size:1.4rem}
+.konto{margin-top:28px;opacity:.85}
+.lenke{all:unset;color:var(--aksent);text-decoration:underline;cursor:pointer}
 
 @media (prefers-reduced-motion:reduce){
  *,*::before,*::after{animation-duration:1ms!important;animation-delay:0s!important;animation-iteration-count:1!important}

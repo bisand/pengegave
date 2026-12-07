@@ -1,0 +1,26 @@
+# postbud (the platform's outbound mail service) over the tailnet, as a Tailscale
+# EGRESS proxy: the cluster's Tailscale operator rewrites spec.externalName to point
+# at the proxy it runs. Same arrangement as regnmed's deploy/prod/postbud.yaml.
+#
+# IfNotPresent because of that rewrite: Flux creates the Service and leaves it alone,
+# so a change here needs the Service deleted to take effect.
+#
+# The proxy joins the tailnet as tag:pengegave. The tailnet policy needs:
+#   "tagOwners": { "tag:pengegave": ["tag:glugg-operator"] }
+#   { "src": ["tag:pengegave"], "dst": ["postbud"], "ip": ["tcp:30080"] }
+apiVersion: v1
+kind: Service
+metadata:
+  name: postbud
+  annotations:
+    kustomize.toolkit.fluxcd.io/ssa: IfNotPresent
+    tailscale.com/tailnet-ip: 100.121.55.58
+    tailscale.com/proxy-class: apparmor-unconfined
+    tailscale.com/tags: tag:pengegave
+spec:
+  type: ExternalName
+  externalName: placeholder
+  ports:
+    - name: http
+      port: 30080
+      protocol: TCP

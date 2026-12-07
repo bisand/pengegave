@@ -16,6 +16,10 @@ pub enum ApiError {
     Locked(i64),
     #[error("conflict: {0}")]
     Conflict(&'static str),
+    #[error("too many requests: {0}")]
+    TooMany(&'static str),
+    #[error("unavailable: {0}")]
+    Unavailable(&'static str),
     #[error(transparent)]
     Db(#[from] sqlx::Error),
 }
@@ -28,6 +32,8 @@ impl IntoResponse for ApiError {
             ApiError::BadRequest(_) => StatusCode::BAD_REQUEST,
             ApiError::Locked(_) => StatusCode::FORBIDDEN,
             ApiError::Conflict(_) => StatusCode::CONFLICT,
+            ApiError::TooMany(_) => StatusCode::TOO_MANY_REQUESTS,
+            ApiError::Unavailable(_) => StatusCode::SERVICE_UNAVAILABLE,
             ApiError::Db(e) => {
                 tracing::error!(error = %e, "database error");
                 StatusCode::INTERNAL_SERVER_ERROR

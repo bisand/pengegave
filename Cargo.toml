@@ -21,13 +21,14 @@ uuid = { version = "1", features = ["v7"] }
 rand = "0.8"
 sha2 = "0.10"
 hex = "0.4"
+hmac = "0.12"
 qrcode = { version = "0.14", default-features = false, features = ["svg"] }
 thiserror = "2"
 tracing = "0.1"
 # Web Push encryption + VAPID only; we send with reqwest over rustls, so the
 # binary stays static (musl, scratch image) with no curl or OpenSSL.
 web-push = { version = "0.11", default-features = false }
-reqwest = { version = "0.12", default-features = false, features = ["rustls-tls"] }
+reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "json"] }
 ct-codecs = "1"
 http02 = { package = "http", version = "0.2" }
 # web-push's ece always links OpenSSL; vendoring builds it statically, so musl/scratch still works.

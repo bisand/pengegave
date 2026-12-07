@@ -8,12 +8,18 @@
 #      a new key invalidates every push subscription)
 #   kubectl -n pengegave create secret generic pengegave-db-s3 \
 #     --from-literal=ACCESS_KEY_ID=... --from-literal=ACCESS_SECRET_KEY=...
+#   kubectl -n pengegave create secret generic login \
+#     --from-literal=email-hash-key="$(openssl rand -hex 32)" \
+#     --from-literal=postbud-key=pb_live_...
+#     (email-hash-key: keep a copy and never rotate it, or every login becomes a new account.
+#      postbud-key: `postbud-cli tenant add --name pengegave --domain pengegave.eu`)
 apiVersion: kustomize.config.k8s.io/v1beta1
 kind: Kustomization
 namespace: pengegave
 resources:
   - postgres.yaml
   - app.yaml
+  - postbud.yaml
 images:
   # Never a moving tag. CI pushes sha-<short> on every main build.
   - name: pengegave

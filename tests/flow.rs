@@ -572,3 +572,199 @@ async fn giver_app_with_cookie(db: PgPool) {
         assert_eq!(page(&app, uri, None).await.0, StatusCode::OK, "{uri}");
     }
 }
+
+#[derive(Default)]
+struct Mailbox(Mutex<Vec<(String, String)>>);
+
+impl pengegave::mail::Mailer for Mailbox {
+    fn send_code<'a>(
+        &'a self,
+        to: &'a str,
+        code: &'a str,
+    ) -> futures_util::future::BoxFuture<'a, Result<(), String>> {
+        self.0.lock().unwrap().push((to.into(), code.into()));
+        Box::pin(async { Ok(()) })
+    }
+}
+
+impl Mailbox {
+    fn last_code(&self) -> String {
+        self.0.lock().unwrap().last().unwrap().1.clone()
+    }
+}
+
+#[sqlx::test]
+async fn email_login_joins_devices(db: PgPool) {
+    let rec = Arc::new(Recorder::default());
+    let mail = Arc::new(Mailbox::default());
+    let mut state = AppState::new(db.clone(), rec.clone(), "https://pengegave.eu");
+    state.mailer = mail.clone();
+    let app = app(state);
+
+    // Two phones, each with a gift made before logging in.
+    let phone = device(&app, "phone").await;
+    let laptop = device(&app, "laptop").await;
+    for (who, to) in [(&phone, "Mormor"), (&laptop, "Morfar")] {
+        call(
+            &app,
+            "POST",
+            "/api/gifts",
+            Some(who),
+            Some(json!({
+                "recipient_label": to, "from_label": "Ola", "amount_nok": 100, "theme": "jul"
+            })),
+        )
+        .await;
+    }
+
+    let (st, _) = call(
+        &app,
+        "POST",
+        "/api/login",
+        Some(&phone),
+        Some(json!({"email": "nope"})),
+    )
+    .await;
+    assert_eq!(st, StatusCode::BAD_REQUEST);
+    let (st, _) = call(
+        &app,
+        "POST",
+        "/api/login",
+        Some(&phone),
+        Some(json!({"email": "  Ola@Example.NO "})),
+    )
+    .await;
+    assert_eq!(st, StatusCode::NO_CONTENT);
+    assert_eq!(mail.0.lock().unwrap()[0].0, "ola@example.no");
+    let (st, _) = call(
+        &app,
+        "POST",
+        "/api/login",
+        Some(&phone),
+        Some(json!({"email": "ola@example.no"})),
+    )
+    .await;
+    assert_eq!(
+        st,
+        StatusCode::TOO_MANY_REQUESTS,
+        "one code a minute per device"
+    );
+
+    let code = mail.last_code();
+    let wrong = if code == "000000" { "111111" } else { "000000" };
+    let (st, _) = call(
+        &app,
+        "POST",
+        "/api/login/verify",
+        Some(&phone),
+        Some(json!({"code": wrong})),
+    )
+    .await;
+    assert_eq!(st, StatusCode::BAD_REQUEST);
+    let (st, _) = call(
+        &app,
+        "POST",
+        "/api/login/verify",
+        Some(&phone),
+        Some(json!({"code": code})),
+    )
+    .await;
+    assert_eq!(st, StatusCode::NO_CONTENT);
+    let (st, _) = call(
+        &app,
+        "POST",
+        "/api/login/verify",
+        Some(&phone),
+        Some(json!({"code": code})),
+    )
+    .await;
+    assert_eq!(st, StatusCode::BAD_REQUEST, "a code works once");
+
+    // The laptop logs in with the same address and brings its gift along.
+    call(
+        &app,
+        "POST",
+        "/api/login",
+        Some(&laptop),
+        Some(json!({"email": "ola@example.no"})),
+    )
+    .await;
+    let (st, _) = call(
+        &app,
+        "POST",
+        "/api/login/verify",
+        Some(&laptop),
+        Some(json!({"code": mail.last_code()})),
+    )
+    .await;
+    assert_eq!(st, StatusCode::NO_CONTENT);
+    for who in [&phone, &laptop] {
+        let (_, list) = call(&app, "GET", "/api/gifts", Some(who), None).await;
+        assert_eq!(list.as_array().unwrap().len(), 2, "{list}");
+    }
+
+    // Opening pushes to every device on the account.
+    let (_, list) = call(&app, "GET", "/api/gifts", Some(&phone), None).await;
+    let tok = list[0]["token"].as_str().unwrap();
+    call(&app, "POST", &format!("/api/g/{tok}/open"), None, None).await;
+    assert_eq!(
+        rec.endpoints(),
+        ["https://push.example/laptop", "https://push.example/phone"]
+    );
+
+    // Nothing but a keyed hash of the address is stored.
+    let stored: Vec<String> =
+        sqlx::query_scalar("SELECT email_hash FROM account WHERE email_hash IS NOT NULL")
+            .fetch_all(&db)
+            .await
+            .unwrap();
+    assert_eq!(stored.len(), 1);
+    assert!(!stored[0].contains('@') && stored[0].len() == 64);
+
+    // Logging out leaves the gifts with the account, not the device.
+    let (st, _) = call(&app, "POST", "/api/logout", Some(&laptop), None).await;
+    assert_eq!(st, StatusCode::NO_CONTENT);
+    let (_, list) = call(&app, "GET", "/api/gifts", Some(&laptop), None).await;
+    assert_eq!(list.as_array().unwrap().len(), 0);
+    let (_, list) = call(&app, "GET", "/api/gifts", Some(&phone), None).await;
+    assert_eq!(list.as_array().unwrap().len(), 2);
+}
+
+#[sqlx::test]
+async fn login_code_locks_after_five_tries(db: PgPool) {
+    let mail = Arc::new(Mailbox::default());
+    let mut state = AppState::new(db, Arc::new(Recorder::default()), "https://pengegave.eu");
+    state.mailer = mail.clone();
+    let app = app(state);
+    let dev = device(&app, "x").await;
+    call(
+        &app,
+        "POST",
+        "/api/login",
+        Some(&dev),
+        Some(json!({"email": "kari@example.no"})),
+    )
+    .await;
+    let code = mail.last_code();
+    let wrong = if code == "000000" { "111111" } else { "000000" };
+    for _ in 0..5 {
+        call(
+            &app,
+            "POST",
+            "/api/login/verify",
+            Some(&dev),
+            Some(json!({"code": wrong})),
+        )
+        .await;
+    }
+    let (st, body) = call(
+        &app,
+        "POST",
+        "/api/login/verify",
+        Some(&dev),
+        Some(json!({"code": code})),
+    )
+    .await;
+    assert_eq!(st, StatusCode::BAD_REQUEST);
+    assert_eq!(body["error"], "code expired");
+}

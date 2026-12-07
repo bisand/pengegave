@@ -1715,6 +1715,7 @@ dependencies = [
  "ct-codecs",
  "futures-util",
  "hex",
+ "hmac 0.12.1",
  "http 0.2.12",
  "http-body-util",
  "openssl",

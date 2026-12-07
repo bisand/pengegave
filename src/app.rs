@@ -35,6 +35,9 @@ pub fn router() -> Router<AppState> {
         .route("/app/gave/{id}/sendt", axum::routing::post(sent))
         .route("/app/gave/{id}/avbryt", axum::routing::post(cancel))
         .route("/app/join/{jt}", get(join_form).post(join))
+        .route("/app/logg-inn", get(login_form).post(login_start))
+        .route("/app/logg-inn/kode", axum::routing::post(login_code))
+        .route("/app/logg-ut", axum::routing::post(logout))
         .route("/sw.js", get(|| asset("text/javascript", "no-cache", SW)))
         .route(
             "/boot.js",
@@ -96,7 +99,7 @@ async fn ensure_device(s: &AppState, headers: &HeaderMap) -> ApiResult<(Device, 
     if let Some(dev) = api::authenticate(s, headers).await? {
         return Ok((dev, None));
     }
-    let new = api::new_device(s).await?;
+    let (new, dev) = api::new_device(s).await?;
     let secure = if s.base_url.starts_with("https://") {
         "; Secure"
     } else {
@@ -107,7 +110,7 @@ async fn ensure_device(s: &AppState, headers: &HeaderMap) -> ApiResult<(Device, 
         new.bearer,
         2 * 365 * DAY
     );
-    Ok((Device { id: new.device_id }, Some(cookie)))
+    Ok((dev, Some(cookie)))
 }
 
 fn redirect(to: &str, cookie: Option<String>) -> Response {
@@ -137,7 +140,13 @@ fn reason(e: &ApiError) -> Option<&'static str> {
             "Minstebeløpet er høyere enn høyestebeløpet."
         }
         ApiError::BadRequest("deadline is in the past") => "Fristen har allerede gått ut.",
+        ApiError::BadRequest("invalid email") => "Det ser ikke ut som en e-postadresse.",
+        ApiError::BadRequest("wrong code") => "Feil kode. Prøv igjen.",
+        ApiError::BadRequest("code expired") => "Koden er utløpt. Be om en ny.",
+        ApiError::BadRequest("no code requested") => "Be om en kode først.",
         ApiError::BadRequest(_) => "Sjekk feltene og prøv igjen.",
+        ApiError::TooMany(_) => "Vent litt før du ber om en ny kode.",
+        ApiError::Unavailable(_) => "Vi fikk ikke sendt e-posten. Prøv igjen om litt.",
         ApiError::Conflict("already joined") => "Du er allerede med i denne spleisen.",
         ApiError::Conflict("the spleis is closed") => "Spleisen er stengt.",
         ApiError::Conflict("the spleis is not opened yet") => "Vent til gaven er åpnet.",
@@ -158,9 +167,16 @@ fn error_box(e: ApiError) -> Result<String, Response> {
 // ---------- pages ----------
 
 async fn home(State(s): State<AppState>, headers: HeaderMap) -> Result<Response, ApiError> {
-    let gifts = match api::authenticate(&s, &headers).await? {
-        Some(dev) => api::list(&s, &dev).await?,
+    let dev = api::authenticate(&s, &headers).await?;
+    let gifts = match &dev {
+        Some(dev) => api::list(&s, dev).await?,
         None => Vec::new(),
+    };
+    let account = if dev.as_ref().is_some_and(|d| d.signed_in) {
+        "<form class=\"konto\" method=\"post\" action=\"/app/logg-ut\">Logget inn · \
+         <button class=\"lenke\">Logg ut</button></form>"
+    } else {
+        "<p class=\"konto\"><a href=\"/app/logg-inn\">Logg inn</a> for å se gavene dine på alle enhetene dine.</p>"
     };
     let push = if gifts.is_empty() {
         ""
@@ -191,7 +207,7 @@ async fn home(State(s): State<AppState>, headers: HeaderMap) -> Result<Response,
     Ok(page(
         "Pengegave",
         &format!(
-            "<h1>Dine gaver</h1>{push}<a class=\"knapp\" href=\"/app/ny\">+ Ny gave</a>{list}"
+            "<h1>Dine gaver</h1>{push}<a class=\"knapp\" href=\"/app/ny\">+ Ny gave</a>{list}{account}"
         ),
     ))
 }
@@ -514,6 +530,85 @@ async fn join(
             Err(r) => Ok(r),
         },
     }
+}
+
+// ---------- login ----------
+
+#[derive(Deserialize, Default)]
+struct LoginForm {
+    #[serde(default)]
+    email: String,
+    #[serde(default)]
+    code: String,
+}
+
+const LOGIN_INTRO: &str = "<h1>Logg inn</h1><p>Skriv e-postadressen din, så sender vi deg en kode. \
+    Da ser du gavene dine på alle enhetene dine, og gaver du har laget her blir med.</p>\
+    <p class=\"hint\">Vi lagrer ikke adressen, bare et fingeravtrykk av den som kjenner deg igjen.</p>";
+
+async fn login_form() -> Response {
+    page("Logg inn", &email_form("", ""))
+}
+
+fn email_form(email: &str, error: &str) -> String {
+    format!(
+        "{LOGIN_INTRO}{error}<form class=\"skjema\" method=\"post\" action=\"/app/logg-inn\">\
+         <label>E-post<input name=\"email\" type=\"email\" autocomplete=\"email\" required \
+         maxlength=\"254\" value=\"{}\"></label><button class=\"knapp\">Send kode</button></form>",
+        esc(email)
+    )
+}
+
+fn code_form(error: &str) -> String {
+    format!(
+        "<h1>Skriv inn koden</h1><p>Vi har sendt en kode på seks sifre. Den gjelder i 15 minutter.</p>{error}\
+         <form class=\"skjema\" method=\"post\" action=\"/app/logg-inn/kode\">\
+         <label>Kode<input name=\"code\" inputmode=\"numeric\" autocomplete=\"one-time-code\" \
+         pattern=\"[0-9]{{6}}\" maxlength=\"6\" required></label>\
+         <button class=\"knapp\">Logg inn</button></form>\
+         <p class=\"hint\"><a href=\"/app/logg-inn\">Fikk du ingen e-post? Prøv igjen.</a></p>"
+    )
+}
+
+async fn login_start(
+    State(s): State<AppState>,
+    headers: HeaderMap,
+    Form(f): Form<LoginForm>,
+) -> Response {
+    let result = async {
+        let (dev, cookie) = ensure_device(&s, &headers).await?;
+        crate::login::start(&s, &dev, &f.email).await?;
+        Ok::<_, ApiError>(cookie)
+    }
+    .await;
+    match result {
+        Ok(cookie) => {
+            let mut res = page("Skriv inn koden", &code_form(""));
+            if let Some(c) = cookie.and_then(|c| c.parse().ok()) {
+                res.headers_mut().insert(header::SET_COOKIE, c);
+            }
+            res
+        }
+        Err(e) => match error_box(e) {
+            Ok(b) => page("Logg inn", &email_form(&f.email, &b)),
+            Err(r) => r,
+        },
+    }
+}
+
+async fn login_code(State(s): State<AppState>, dev: Device, Form(f): Form<LoginForm>) -> Response {
+    match crate::login::verify(&s, &dev, &f.code).await {
+        Ok(()) => Redirect::to("/app").into_response(),
+        Err(e) => match error_box(e) {
+            Ok(b) => page("Skriv inn koden", &code_form(&b)),
+            Err(r) => r,
+        },
+    }
+}
+
+async fn logout(State(s): State<AppState>, dev: Device) -> ApiResult<Redirect> {
+    crate::login::logout(&s, &dev).await?;
+    Ok(Redirect::to("/app"))
 }
 
 // ---------- dates ----------
