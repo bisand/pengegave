@@ -1,0 +1,22 @@
+[package]
+name = "client"
+version = "0.1.0"
+edition = "2024"
+license = "MIT"
+publish = false
+description = "The giver app's only client code: turning on push notifications"
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+wasm-bindgen = "=0.2.130"
+wasm-bindgen-futures = "0.4"
+js-sys = "0.3"
+web-sys = { version = "0.3", features = [
+  "Window", "Document", "Element", "HtmlElement", "Navigator",
+  "ServiceWorkerContainer", "ServiceWorkerRegistration",
+  "PushManager", "PushSubscription", "PushSubscriptionOptionsInit",
+  "Notification", "NotificationPermission",
+  "Request", "RequestInit", "Response", "Headers",
+] }

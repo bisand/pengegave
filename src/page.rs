@@ -24,6 +24,7 @@ pub fn router() -> Router<AppState> {
         .route("/g/{token}/open", post(open_page))
         .route("/stil.css", get(css))
         .route("/lyd/apne.wav", get(chime))
+        .route("/", get(|| async { Redirect::to("/app") }))
 }
 
 const CSP: &str = "default-src 'none'; style-src 'self'; media-src 'self'; \
@@ -46,11 +47,15 @@ async fn open_page(State(s): State<AppState>, Path(tok): Path<String>) -> Respon
     }
 }
 
-fn html(status: StatusCode, body: &str) -> Response {
+pub(crate) fn html(status: StatusCode, body: &str) -> Response {
+    html_with_csp(status, body, CSP)
+}
+
+pub(crate) fn html_with_csp(status: StatusCode, body: &str, csp: &str) -> Response {
     (
         status,
         [
-            (header::CONTENT_SECURITY_POLICY, CSP),
+            (header::CONTENT_SECURITY_POLICY, csp),
             (header::CACHE_CONTROL, "no-store"),
             (header::REFERRER_POLICY, "no-referrer"),
         ],
@@ -60,13 +65,17 @@ fn html(status: StatusCode, body: &str) -> Response {
 }
 
 fn layout(title: &str, class: &str, main: &str) -> String {
+    layout_with_head(title, class, "", main)
+}
+
+pub(crate) fn layout_with_head(title: &str, class: &str, head: &str, main: &str) -> String {
     format!(
         "<!doctype html><html lang=\"nb\"><head><meta charset=\"utf-8\">\
          <meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">\
          <meta name=\"robots\" content=\"noindex\">\
-         <title>{title}</title><link rel=\"stylesheet\" href=\"/stil.css?v={v}\"></head>\
+         <title>{title}</title><link rel=\"stylesheet\" href=\"/stil.css?v={v}\">{head}</head>\
          <body class=\"{class}\"><main>{main}</main></body></html>",
-        v = env!("CARGO_PKG_VERSION"),
+        v = *CSS_HASH,
     )
 }
 
@@ -127,7 +136,7 @@ fn not_found() -> String {
     )
 }
 
-fn esc(s: &str) -> String {
+pub(crate) fn esc(s: &str) -> String {
     let mut out = String::with_capacity(s.len());
     for c in s.chars() {
         match c {
@@ -152,7 +161,7 @@ fn names(n: &[String]) -> String {
 }
 
 /// 12500 -> "12 500 kr" (narrow no-break space, Norwegian style).
-fn kroner(n: i64) -> String {
+pub(crate) fn kroner(n: i64) -> String {
     let digits = n.to_string();
     let mut out = String::new();
     for (i, c) in digits.chars().enumerate() {
@@ -199,6 +208,14 @@ static CSS: LazyLock<String> = LazyLock::new(|| {
         );
     }
     css
+});
+
+/// Changes whenever the stylesheet does, so a day-long cache never serves a stale one.
+static CSS_HASH: LazyLock<u64> = LazyLock::new(|| {
+    use std::hash::{Hash, Hasher};
+    let mut h = std::collections::hash_map::DefaultHasher::new();
+    CSS.hash(&mut h);
+    h.finish()
 });
 
 async fn css() -> impl IntoResponse {
@@ -319,6 +336,37 @@ h1{font-size:1.6rem;margin:.2em 0 .4em;letter-spacing:.01em}
 .fra{font-size:1.15rem;margin:.2em 0 .8em}
 blockquote{margin:0;padding:12px 16px;border-radius:12px;background:#f4f1ec;font-style:italic;white-space:pre-line}
 .sendt{margin:1em 0 0;font-weight:600}
+
+/* giver app */
+.app{--bg:#1f2430;--fg:#f4f4f4;--aksent:#7bdff2}
+.app main{text-align:left}
+.topp{display:flex;justify-content:space-between;align-items:center;margin-bottom:16px}
+.topp a{color:var(--fg);text-decoration:none;font-weight:700}
+a{color:var(--aksent)}
+.knapp{display:inline-block;width:100%;margin:8px 0;padding:14px 18px;border:0;border-radius:12px;background:var(--aksent);
+ color:#111;font:inherit;font-weight:700;text-align:center;text-decoration:none;cursor:pointer}
+.knapp.sekundar{background:transparent;color:var(--fg);border:2px solid currentColor}
+.knapp.fare{background:#e5484d;color:#fff}
+.knapp:focus-visible,input:focus-visible,textarea:focus-visible{outline:3px solid #fff;outline-offset:2px}
+.liste{list-style:none;padding:0;margin:16px 0}
+.liste a{display:flex;flex-wrap:wrap;justify-content:space-between;gap:4px 12px;padding:14px 16px;margin-bottom:10px;border-radius:14px;
+ background:rgba(255,255,255,.08);color:var(--fg);text-decoration:none}
+.liste small{opacity:.75;width:100%}
+.skjema label{display:block;margin:12px 0;font-weight:600}
+.skjema input:not([type=radio]):not([type=checkbox]),.skjema textarea,.del input{display:block;width:100%;margin-top:6px;padding:12px;border:0;
+ border-radius:10px;font:inherit;background:#fff;color:#111}
+.skjema fieldset{border:0;padding:0;margin:16px 0}
+.skjema legend{font-weight:600;margin-bottom:6px}
+.valg{display:flex;flex-wrap:wrap;gap:8px}
+.valg label{margin:0;font-weight:400;display:flex;align-items:center;gap:6px;padding:8px 12px;border-radius:999px;background:rgba(255,255,255,.08)}
+.prove{display:inline-block;width:22px;height:22px;border-radius:5px;background:var(--papir);box-shadow:inset 0 0 0 1px rgba(0,0,0,.2)}
+details{margin:16px 0;padding:12px 16px;border-radius:14px;background:rgba(255,255,255,.06)}
+summary{cursor:pointer;font-weight:600}
+.feil{padding:12px 16px;border-radius:12px;background:#e5484d;color:#fff}
+.qr{display:block;width:100%;max-width:280px;margin:16px auto;padding:12px;border-radius:12px;background:#fff}
+.tall{display:flex;gap:12px;margin:16px 0}
+.tall div{flex:1;padding:12px;border-radius:12px;background:rgba(255,255,255,.08)}
+.tall b{display:block;font-size:1.4rem}
 
 @media (prefers-reduced-motion:reduce){
  *,*::before,*::after{animation-duration:1ms!important;animation-delay:0s!important;animation-iteration-count:1!important}

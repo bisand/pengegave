@@ -1,3 +1,6 @@
+[workspace]
+members = ["client"]
+
 [package]
 name = "pengegave"
 version = "0.1.0"
@@ -40,3 +43,7 @@ opt-level = 3
 lto = true
 codegen-units = 1
 strip = true
+
+# The wasm client is downloaded by every giver: small beats fast.
+[profile.release.package.client]
+opt-level = "z"

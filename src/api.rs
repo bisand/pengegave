@@ -10,7 +10,7 @@ use std::convert::Infallible;
 use axum::{
     Json, Router,
     extract::{FromRequestParts, Path, State},
-    http::{StatusCode, header, request::Parts},
+    http::{HeaderMap, StatusCode, header, request::Parts},
     response::{
         IntoResponse,
         sse::{Event, KeepAlive, Sse},
@@ -53,7 +53,10 @@ pub fn router() -> Router<AppState> {
 
 // ---------- auth ----------
 
-/// The calling giver's device, from the bearer token.
+/// The web app keeps the bearer in this HttpOnly cookie; native apps send the header.
+pub const DEVICE_COOKIE: &str = "pg_enhet";
+
+/// The calling giver's device, from `Authorization: Bearer` or the device cookie.
 pub struct Device {
     pub id: String,
 }
@@ -62,25 +65,36 @@ impl FromRequestParts<AppState> for Device {
     type Rejection = ApiError;
 
     async fn from_request_parts(parts: &mut Parts, state: &AppState) -> Result<Self, ApiError> {
-        let bearer = parts
-            .headers
-            .get(header::AUTHORIZATION)
-            .and_then(|v| v.to_str().ok())
-            .and_then(|v| v.strip_prefix("Bearer "))
-            .ok_or(ApiError::Unauthorized)?;
-        let (id, secret) = bearer.split_once('.').ok_or(ApiError::Unauthorized)?;
-        let stored: Option<String> =
-            sqlx::query_scalar("SELECT secret_hash FROM device WHERE id = $1")
-                .bind(id)
-                .fetch_optional(&state.db)
-                .await?;
-        match stored {
-            Some(hash) if constant_eq(hash.as_bytes(), token::hash_secret(secret).as_bytes()) => {
-                Ok(Device { id: id.to_string() })
-            }
-            _ => Err(ApiError::Unauthorized),
-        }
+        authenticate(state, &parts.headers)
+            .await?
+            .ok_or(ApiError::Unauthorized)
     }
+}
+
+/// `None` when there are no credentials or they don't match a device.
+pub async fn authenticate(s: &AppState, headers: &HeaderMap) -> ApiResult<Option<Device>> {
+    let header = headers
+        .get(header::AUTHORIZATION)
+        .and_then(|v| v.to_str().ok())
+        .and_then(|v| v.strip_prefix("Bearer "));
+    let cookie = || {
+        headers
+            .get_all(header::COOKIE)
+            .iter()
+            .filter_map(|v| v.to_str().ok())
+            .flat_map(|v| v.split(';'))
+            .find_map(|c| c.trim().strip_prefix(DEVICE_COOKIE)?.strip_prefix('='))
+    };
+    let Some((id, secret)) = header.or_else(cookie).and_then(|b| b.split_once('.')) else {
+        return Ok(None);
+    };
+    let stored: Option<String> = sqlx::query_scalar("SELECT secret_hash FROM device WHERE id = $1")
+        .bind(id)
+        .fetch_optional(&s.db)
+        .await?;
+    Ok(stored
+        .filter(|hash| constant_eq(hash.as_bytes(), token::hash_secret(secret).as_bytes()))
+        .map(|_| Device { id: id.to_string() }))
 }
 
 fn constant_eq(a: &[u8], b: &[u8]) -> bool {
@@ -109,13 +123,13 @@ fn check_amount(amount: i64, min: Option<i64>, max: Option<i64>) -> ApiResult<()
 // ---------- devices ----------
 
 #[derive(Serialize)]
-struct NewDevice {
-    device_id: String,
+pub struct NewDevice {
+    pub device_id: String,
     /// Shown once. The client stores `"{device_id}.{secret}"` as its bearer token.
-    bearer: String,
+    pub bearer: String,
 }
 
-async fn create_device(State(s): State<AppState>) -> ApiResult<impl IntoResponse> {
+pub async fn new_device(s: &AppState) -> ApiResult<NewDevice> {
     let id = uuid::Uuid::now_v7().to_string();
     let secret = token::device_secret();
     sqlx::query("INSERT INTO device (id, secret_hash, created_at) VALUES ($1, $2, $3)")
@@ -124,18 +138,25 @@ async fn create_device(State(s): State<AppState>) -> ApiResult<impl IntoResponse
         .bind(now())
         .execute(&s.db)
         .await?;
-    Ok((
-        StatusCode::CREATED,
-        Json(NewDevice {
-            bearer: format!("{id}.{secret}"),
-            device_id: id,
-        }),
-    ))
+    Ok(NewDevice {
+        bearer: format!("{id}.{secret}"),
+        device_id: id,
+    })
 }
 
+async fn create_device(State(s): State<AppState>) -> ApiResult<impl IntoResponse> {
+    Ok((StatusCode::CREATED, Json(new_device(&s).await?)))
+}
+
+/// The browser's own `PushSubscription.toJSON()` shape.
 #[derive(Deserialize)]
 struct PushSubscription {
     endpoint: String,
+    keys: PushKeys,
+}
+
+#[derive(Deserialize)]
+struct PushKeys {
     p256dh: String,
     auth: String,
 }
@@ -152,8 +173,8 @@ async fn set_push(
         "UPDATE device SET push_endpoint = $1, push_p256dh = $2, push_auth = $3 WHERE id = $4",
     )
     .bind(sub.endpoint)
-    .bind(sub.p256dh)
-    .bind(sub.auth)
+    .bind(sub.keys.p256dh)
+    .bind(sub.keys.auth)
     .bind(dev.id)
     .execute(&s.db)
     .await?;
@@ -209,7 +230,7 @@ const VIEW: &str = "SELECT g.id, g.recipient_label, g.message, g.theme, g.wrappi
      g.min_nok, g.max_nok, g.join_deadline \
      FROM gift g JOIN contribution c ON c.gift_id = g.id AND c.device_id = $1";
 
-async fn view(s: &AppState, dev: &Device, id: &str) -> ApiResult<GiftView> {
+pub async fn view(s: &AppState, dev: &Device, id: &str) -> ApiResult<GiftView> {
     sqlx::query_as(&format!("{VIEW} WHERE g.id = $3"))
         .bind(&dev.id)
         .bind(&s.base_url)
@@ -220,19 +241,19 @@ async fn view(s: &AppState, dev: &Device, id: &str) -> ApiResult<GiftView> {
 }
 
 #[derive(Deserialize)]
-struct NewGift {
-    recipient_label: String,
+pub struct NewGift {
+    pub recipient_label: String,
     /// Shown to the recipient, e.g. "Ola og Kari".
-    from_label: String,
+    pub from_label: String,
     /// The organizer's own share.
-    amount_nok: i64,
-    message: Option<String>,
-    theme: String,
+    pub amount_nok: i64,
+    pub message: Option<String>,
+    pub theme: String,
     #[serde(default = "default_wrapping")]
-    wrapping: String,
-    unlock_at: Option<i64>,
+    pub wrapping: String,
+    pub unlock_at: Option<i64>,
     /// Present to let others join.
-    spleis: Option<Spleis>,
+    pub spleis: Option<Spleis>,
 }
 
 fn default_wrapping() -> String {
@@ -240,10 +261,10 @@ fn default_wrapping() -> String {
 }
 
 #[derive(Deserialize)]
-struct Spleis {
-    min_nok: Option<i64>,
-    max_nok: Option<i64>,
-    deadline: Option<i64>,
+pub struct Spleis {
+    pub min_nok: Option<i64>,
+    pub max_nok: Option<i64>,
+    pub deadline: Option<i64>,
 }
 
 async fn create_gift(
@@ -251,6 +272,10 @@ async fn create_gift(
     dev: Device,
     Json(g): Json<NewGift>,
 ) -> ApiResult<impl IntoResponse> {
+    Ok((StatusCode::CREATED, Json(create(&s, &dev, g).await?)))
+}
+
+pub async fn create(s: &AppState, dev: &Device, g: NewGift) -> ApiResult<GiftView> {
     let label = check_label(
         &g.recipient_label,
         "recipient_label must be 1-60 characters",
@@ -321,18 +346,23 @@ async fn create_gift(
     .execute(&mut *tx)
     .await?;
     tx.commit().await?;
-    Ok((StatusCode::CREATED, Json(view(&s, &dev, &id).await?)))
+    view(s, dev, &id).await
 }
 
 /// Every gift this device organizes or has joined.
 async fn list_gifts(State(s): State<AppState>, dev: Device) -> ApiResult<Json<Vec<GiftView>>> {
+    Ok(Json(list(&s, &dev).await?))
+}
+
+pub async fn list(s: &AppState, dev: &Device) -> ApiResult<Vec<GiftView>> {
     // shortcut: newest 200 only, add paging when a device has more.
-    let gifts = sqlx::query_as(&format!("{VIEW} ORDER BY g.created_at DESC LIMIT 200"))
-        .bind(&dev.id)
-        .bind(&s.base_url)
-        .fetch_all(&s.db)
-        .await?;
-    Ok(Json(gifts))
+    Ok(
+        sqlx::query_as(&format!("{VIEW} ORDER BY g.created_at DESC LIMIT 200"))
+            .bind(&dev.id)
+            .bind(&s.base_url)
+            .fetch_all(&s.db)
+            .await?,
+    )
 }
 
 async fn get_gift(
@@ -365,6 +395,10 @@ async fn mark_sent(
     dev: Device,
     Path(id): Path<String>,
 ) -> ApiResult<Json<GiftView>> {
+    Ok(Json(send_share(&s, &dev, &id).await?))
+}
+
+pub async fn send_share(s: &AppState, dev: &Device, id: &str) -> ApiResult<GiftView> {
     let t = now();
     let done = sqlx::query(
         "UPDATE contribution c SET sent_at = $1 FROM gift g \
@@ -372,14 +406,14 @@ async fn mark_sent(
          AND (g.status = 'opened' OR (g.status = 'created' AND g.join_token IS NULL))",
     )
     .bind(t)
-    .bind(&id)
+    .bind(id)
     .bind(&dev.id)
     .execute(&s.db)
     .await?;
     if done.rows_affected() == 0 {
-        let v = view(&s, &dev, &id).await?;
+        let v = view(s, dev, id).await?;
         return match (v.my_sent_at, v.status.as_str()) {
-            (Some(_), _) => Ok(Json(v)),
+            (Some(_), _) => Ok(v),
             (None, "cancelled") => Err(ApiError::Conflict("gift is cancelled")),
             _ => Err(ApiError::Conflict("the spleis is not opened yet")),
         };
@@ -392,13 +426,13 @@ async fn mark_sent(
     )
     .bind(t)
     .bind(t + 30 * DAY)
-    .bind(&id)
+    .bind(id)
     .fetch_optional(&s.db)
     .await?;
     if let Some(tok) = all_sent {
         s.publish(&tok, "sent").await?;
     }
-    Ok(Json(view(&s, &dev, &id).await?))
+    view(s, dev, id).await
 }
 
 /// Organizer only.
@@ -407,61 +441,69 @@ async fn cancel_gift(
     dev: Device,
     Path(id): Path<String>,
 ) -> ApiResult<StatusCode> {
+    cancel(&s, &dev, &id).await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+pub async fn cancel(s: &AppState, dev: &Device, id: &str) -> ApiResult<()> {
     let done = sqlx::query(
         "UPDATE gift SET status = 'cancelled' \
          WHERE id = $1 AND device_id = $2 AND status IN ('created', 'opened')",
     )
-    .bind(&id)
+    .bind(id)
     .bind(&dev.id)
     .execute(&s.db)
     .await?;
     if done.rows_affected() == 0 {
-        if !view(&s, &dev, &id).await?.is_organizer {
+        if !view(s, dev, id).await?.is_organizer {
             return Err(ApiError::NotFound);
         }
         return Err(ApiError::Conflict("gift is already sent or cancelled"));
     }
-    Ok(StatusCode::NO_CONTENT)
+    Ok(())
 }
 
 // ---------- spleis ----------
 
 /// What a would-be giver sees before joining. No amounts.
 #[derive(Serialize, sqlx::FromRow)]
-struct JoinPreview {
-    recipient_label: String,
-    organizer: String,
-    theme: String,
-    wrapping: String,
-    min_nok: Option<i64>,
-    max_nok: Option<i64>,
-    join_deadline: Option<i64>,
-    open: bool,
+pub struct JoinPreview {
+    pub recipient_label: String,
+    pub organizer: String,
+    pub theme: String,
+    pub wrapping: String,
+    pub min_nok: Option<i64>,
+    pub max_nok: Option<i64>,
+    pub join_deadline: Option<i64>,
+    pub open: bool,
 }
 
 async fn join_preview(
     State(s): State<AppState>,
     Path(jt): Path<String>,
 ) -> ApiResult<Json<JoinPreview>> {
-    let p = sqlx::query_as(
+    Ok(Json(preview(&s, &jt).await?))
+}
+
+pub async fn preview(s: &AppState, jt: &str) -> ApiResult<JoinPreview> {
+    sqlx::query_as(
         "SELECT g.recipient_label, c.from_label AS organizer, g.theme, g.wrapping, \
          g.min_nok, g.max_nok, g.join_deadline, \
          (g.status = 'created' AND (g.join_deadline IS NULL OR g.join_deadline > $2)) AS open \
          FROM gift g JOIN contribution c ON c.gift_id = g.id AND c.device_id = g.device_id \
          WHERE g.join_token = $1 AND g.status != 'cancelled'",
     )
-    .bind(&jt)
+    .bind(jt)
     .bind(now())
     .fetch_optional(&s.db)
     .await?
-    .ok_or(ApiError::NotFound)?;
-    Ok(Json(p))
+    .ok_or(ApiError::NotFound)
 }
 
 #[derive(Deserialize)]
-struct Join {
-    from_label: String,
-    amount_nok: i64,
+pub struct Join {
+    pub from_label: String,
+    pub amount_nok: i64,
 }
 
 async fn join(
@@ -470,11 +512,18 @@ async fn join(
     Path(jt): Path<String>,
     Json(j): Json<Join>,
 ) -> ApiResult<impl IntoResponse> {
+    Ok((
+        StatusCode::CREATED,
+        Json(join_gift(&s, &dev, &jt, j).await?),
+    ))
+}
+
+pub async fn join_gift(s: &AppState, dev: &Device, jt: &str, j: Join) -> ApiResult<GiftView> {
     let from = check_label(&j.from_label, "from_label must be 1-60 characters")?;
     let (id, min, max): (String, Option<i64>, Option<i64>) = sqlx::query_as(
         "SELECT id, min_nok, max_nok FROM gift WHERE join_token = $1 AND status != 'cancelled'",
     )
-    .bind(&jt)
+    .bind(jt)
     .fetch_optional(&s.db)
     .await?
     .ok_or(ApiError::NotFound)?;
@@ -494,12 +543,12 @@ async fn join(
     .execute(&s.db)
     .await?;
     if done.rows_affected() == 0 {
-        return Err(match view(&s, &dev, &id).await {
+        return Err(match view(s, dev, &id).await {
             Ok(_) => ApiError::Conflict("already joined"),
             Err(_) => ApiError::Conflict("the spleis is closed"),
         });
     }
-    Ok((StatusCode::CREATED, Json(view(&s, &dev, &id).await?)))
+    view(s, dev, &id).await
 }
 
 // ---------- recipient (public) ----------

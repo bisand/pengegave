@@ -38,11 +38,11 @@ Alt skrives i Rust. Det eneste unntaket er service workeren, siden nettleseren k
 | API | Rust, axum 0.8, tilstandsløs | Ferdig (`src/api.rs`) |
 | Database | PostgreSQL via `sqlx` (CloudNativePG i drift) | Ferdig (`migrations/`) |
 | Mottakerside | Server-rendret HTML på `/g/{token}`, ett CSS-ark, ingen JS; åpning med CSS-animasjon og en syntetisert lyd | Ferdig (`src/page.rs`) |
-| Giver-app | PWA på `/app` (Rust/WASM) | Ikke startet |
+| Giver-app | PWA på `/app`: server-rendrede sider og vanlige skjema; Rust/WASM (`client/`) bare for varsel-knappen | Ferdig (`src/app.rs`) |
 | Varsler | Web Push med VAPID (`web-push` for kryptering, `reqwest`/rustls for sending) | Ferdig (`src/notify.rs`) |
 | Sanntid | Server-Sent Events, fordelt mellom replikaer med Postgres `LISTEN/NOTIFY` | Ferdig (`/api/g/{token}/events`) |
 | QR | crate `qrcode`, SVG | Ferdig |
-| Service worker | `sw.js`, ca. 30 linjer JS | Ikke startet |
+| Service worker | `static/sw.js`, ca. 30 linjer JS: viser varselet, åpner gaven ved trykk | Ferdig |
 | Native apper | iOS og Android rundt samme web-UI (Tauri 2), native push | Ikke startet |
 | Drift | Statisk musl-binær i scratch-image, Hetzner-klyngen (k3s, Flux) | Manifester i `deploy/`, ikke rullet ut |
 
@@ -73,6 +73,13 @@ Giverens kall krever `Authorization: Bearer <device_id>.<secret>`. Mottakerens k
 | `POST /api/g/{token}/open` | Mottaker | Åpner gaven; første kall varsler alle givere, senere kall gjør ingenting |
 | `GET /api/g/{token}/events` | Mottaker | SSE-strøm med statusendringer |
 | `GET /g/{token}`, `POST /g/{token}/open` | Mottaker | Nettsiden QR-koden åpner |
+
+## Giver-appen
+
+- **Enhet:** Første innsending lager en enhet og lagrer nøkkelen i en HttpOnly-cookie (`SameSite=Lax`, to år). JSON-API-et godtar både cookien og `Authorization: Bearer`, så service workeren og native apper bruker samme API.
+- **Sider:** `/app` (dine gaver), `/app/ny`, `/app/gave/{id}` (QR, lenker, Vipps, «Jeg har sendt»), `/app/join/{join_token}`.
+- **Varsler:** Knappen spør om tillatelse i selve trykket (Safari krever det), abonnerer med VAPID-nøkkelen og sender abonnementet til `PUT /api/devices/me/push`. Service workeren henter detaljene med cookien og viser «Mormor har åpnet gaven! 1 500 kr til sammen …».
+- **iPhone:** Web Push virker bare når appen er lagt til på Hjem-skjermen, og den har egne cookies. Gaver laget i Safari vises derfor ikke i hjem-skjerm-appen. Legg til appen først. Native apper løser dette.
 
 ## Spleis
 

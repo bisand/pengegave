@@ -89,7 +89,7 @@ async fn device(app: &axum::Router, name: &str) -> String {
         "/api/devices/me/push",
         Some(&bearer),
         Some(
-            json!({"endpoint": format!("https://push.example/{name}"), "p256dh": "k", "auth": "a"}),
+            json!({"endpoint": format!("https://push.example/{name}"), "keys": {"p256dh": "k", "auth": "a"}}),
         ),
     )
     .await;
@@ -425,4 +425,150 @@ async fn recipient_page_opens_with_a_form_post(db: PgPool) {
 
     let (st, _) = send(&app, get("/g/nope".into())).await;
     assert_eq!(st, StatusCode::NOT_FOUND);
+}
+
+/// A form post, optionally with a cookie. Returns status, Location and Set-Cookie.
+async fn form(
+    app: &axum::Router,
+    uri: &str,
+    cookie: Option<&str>,
+    body: &str,
+) -> (StatusCode, String, Option<String>) {
+    let mut req =
+        Request::post(uri).header(header::CONTENT_TYPE, "application/x-www-form-urlencoded");
+    if let Some(c) = cookie {
+        req = req.header(header::COOKIE, c);
+    }
+    let res = app
+        .clone()
+        .oneshot(req.body(Body::from(body.to_string())).unwrap())
+        .await
+        .unwrap();
+    let h = |n| {
+        res.headers()
+            .get(n)
+            .map(|v| v.to_str().unwrap().to_string())
+    };
+    (
+        res.status(),
+        h(header::LOCATION).unwrap_or_default(),
+        h(header::SET_COOKIE),
+    )
+}
+
+async fn page(app: &axum::Router, uri: &str, cookie: Option<&str>) -> (StatusCode, String) {
+    let mut req = Request::get(uri);
+    if let Some(c) = cookie {
+        req = req.header(header::COOKIE, c);
+    }
+    let (st, body) = send(app, req.body(Body::empty()).unwrap()).await;
+    (st, String::from_utf8_lossy(&body).into_owned())
+}
+
+#[sqlx::test]
+async fn giver_app_with_cookie(db: PgPool) {
+    let (app, rec) = setup(db);
+
+    // First post makes the device and remembers it in an HttpOnly cookie.
+    let (st, location, set_cookie) = form(
+        &app,
+        "/app/ny",
+        None,
+        "recipient_label=Mormor&from_label=Ola&amount_nok=1+000&message=Hei&theme=jul\
+         &wrapping=kraft&spleis=1&min_nok=100&max_nok=&deadline=2099-12-24",
+    )
+    .await;
+    assert_eq!(st, StatusCode::SEE_OTHER);
+    let set_cookie = set_cookie.expect("device cookie");
+    assert!(set_cookie.contains("HttpOnly") && set_cookie.contains("SameSite=Lax"));
+    let org = set_cookie.split(';').next().unwrap().to_string();
+    let id = location.strip_prefix("/app/gave/").unwrap().to_string();
+
+    let (_, home) = page(&app, "/app", Some(&org)).await;
+    assert!(home.contains("Til Mormor") && home.contains("id=\"push\""));
+    let (st, gift) = page(&app, &location, Some(&org)).await;
+    assert_eq!(st, StatusCode::OK);
+    assert!(gift.contains("qr.svg") && gift.contains("24.12.2099"));
+    let jt = gift
+        .split("/app/join/")
+        .nth(1)
+        .unwrap()
+        .split('"')
+        .next()
+        .unwrap()
+        .to_string();
+
+    // The cookie authenticates the JSON API too (the service worker and the WASM client use it).
+    let (st, _) = call(&app, "GET", &format!("/api/gifts/{id}"), None, None).await;
+    assert_eq!(st, StatusCode::UNAUTHORIZED);
+    let req = Request::put("/api/devices/me/push")
+        .header(header::COOKIE, &org)
+        .header(header::CONTENT_TYPE, "application/json")
+        .body(Body::from(
+            json!({"endpoint": "https://push.example/org", "keys": {"p256dh": "k", "auth": "a"}})
+                .to_string(),
+        ))
+        .unwrap();
+    assert_eq!(send(&app, req).await.0, StatusCode::NO_CONTENT);
+
+    // Joining: below the minimum re-renders the form with a message, then a valid join.
+    let (st, join) = page(&app, &format!("/app/join/{jt}"), None).await;
+    assert_eq!(st, StatusCode::OK);
+    assert!(join.contains("Spleis til Mormor") && join.contains("min=\"100\""));
+    let (st, _, _) = form(
+        &app,
+        &format!("/app/join/{jt}"),
+        None,
+        "from_label=Per&amount_nok=50",
+    )
+    .await;
+    assert_eq!(st, StatusCode::OK, "error shown on the form");
+    let (st, location, cookie) = form(
+        &app,
+        &format!("/app/join/{jt}"),
+        None,
+        "from_label=Per&amount_nok=200",
+    )
+    .await;
+    assert_eq!(st, StatusCode::SEE_OTHER);
+    assert_eq!(location, format!("/app/gave/{id}"));
+    let per = cookie.unwrap().split(';').next().unwrap().to_string();
+    let (_, gift) = page(&app, &location, Some(&per)).await;
+    assert!(
+        !gift.contains("qr.svg"),
+        "only the organizer sees the QR code"
+    );
+
+    // Opening notifies the organizer (the only one with push), then both mark their share sent.
+    let tok: String = {
+        let req = Request::get(format!("/api/gifts/{id}"))
+            .header(header::COOKIE, &org)
+            .body(Body::empty())
+            .unwrap();
+        let (_, b) = send(&app, req).await;
+        serde_json::from_slice::<Value>(&b).unwrap()["token"]
+            .as_str()
+            .unwrap()
+            .to_string()
+    };
+    form(&app, &format!("/g/{tok}/open"), None, "").await;
+    assert_eq!(rec.endpoints(), ["https://push.example/org"]);
+    let (_, gift) = page(&app, &location, Some(&per)).await;
+    assert!(gift.contains("vipps://") && gift.contains("1\u{202f}200\u{a0}kr"));
+    for c in [&org, &per] {
+        let (st, _, _) = form(&app, &format!("/app/gave/{id}/sendt"), Some(c), "").await;
+        assert_eq!(st, StatusCode::SEE_OTHER);
+    }
+    let (_, home) = page(&app, "/app", Some(&per)).await;
+    assert!(home.contains("Sendt"));
+
+    // Static PWA pieces are served.
+    for uri in [
+        "/sw.js",
+        "/boot.js",
+        "/manifest.webmanifest",
+        "/pkg/client_bg.wasm",
+    ] {
+        assert_eq!(page(&app, uri, None).await.0, StatusCode::OK, "{uri}");
+    }
 }

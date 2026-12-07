@@ -1,0 +1,127 @@
+//! The giver app's only client code. Everything else is server-rendered HTML.
+//!
+//! Registers `/sw.js` and wires the `#push` button: ask for permission inside the
+//! tap (Safari requires a user gesture), subscribe with the server's VAPID key and
+//! hand the subscription to `PUT /api/devices/me/push` (the device cookie authenticates).
+
+use js_sys::{JSON, Reflect, Uint8Array};
+use wasm_bindgen::{JsCast, prelude::*};
+use wasm_bindgen_futures::{JsFuture, spawn_local};
+use web_sys::{
+    Notification, NotificationPermission, PushManager, PushSubscriptionOptionsInit, RequestInit,
+    Response, ServiceWorkerRegistration,
+};
+
+#[wasm_bindgen(start)]
+pub fn start() {
+    let window = web_sys::window().expect("window");
+    if !Reflect::has(&window, &"PushManager".into()).unwrap_or(false) {
+        status(
+            "Varsler virker ikke i denne nettleseren. På iPhone: del → «Legg til på Hjem-skjerm», og åpne appen derfra.",
+        );
+        return;
+    }
+    let _ = window.navigator().service_worker().register("/sw.js");
+    let Some(button) = window.document().and_then(|d| d.get_element_by_id("push")) else {
+        return;
+    };
+    if Notification::permission() == NotificationPermission::Granted {
+        // Already allowed: refresh the subscription quietly, in case it changed.
+        spawn_local(async { report(subscribe().await) });
+        return;
+    }
+    let _ = button.remove_attribute("hidden");
+    let on_tap = Closure::<dyn FnMut()>::new(|| {
+        // Inside the tap, or Safari refuses to ask.
+        let asked = Notification::request_permission().map(JsFuture::from);
+        spawn_local(async move {
+            let granted = match asked {
+                Ok(p) => p.await.ok().and_then(|v| v.as_string()) == Some("granted".into()),
+                Err(_) => false,
+            };
+            if granted {
+                report(subscribe().await);
+            } else {
+                status(
+                    "Du sa nei til varsler. Slå dem på i nettleserens innstillinger for denne siden.",
+                );
+            }
+        });
+    });
+    let _ = button.add_event_listener_with_callback("click", on_tap.as_ref().unchecked_ref());
+    on_tap.forget();
+}
+
+fn report(result: Result<(), JsValue>) {
+    match result {
+        Ok(()) => {
+            status("Varsler er på. Du får beskjed når gaven åpnes.");
+            if let Some(b) = element("push") {
+                let _ = b.set_attribute("hidden", "");
+            }
+        }
+        Err(e) => status(&format!(
+            "Kunne ikke slå på varsler ({}).",
+            e.as_string().unwrap_or_else(|| "ukjent feil".into())
+        )),
+    }
+}
+
+async fn subscribe() -> Result<(), JsValue> {
+    let window = web_sys::window().ok_or("window")?;
+    let reg: ServiceWorkerRegistration =
+        JsFuture::from(window.navigator().service_worker().ready()?)
+            .await?
+            .dyn_into()?;
+    let key = fetch_text("/api/push/key", "GET", None).await?;
+    let opts = PushSubscriptionOptionsInit::new();
+    opts.set_user_visible_only(true);
+    opts.set_application_server_key(&Uint8Array::from(base64url(&key)?.as_slice()));
+    let manager: PushManager = reg.push_manager()?;
+    let sub = JsFuture::from(manager.subscribe_with_options(&opts)?).await?;
+    // The browser's own JSON shape: {endpoint, keys: {p256dh, auth}}.
+    let body = JSON::stringify(&sub)?.as_string().ok_or("json")?;
+    fetch_text("/api/devices/me/push", "PUT", Some(&body)).await?;
+    Ok(())
+}
+
+async fn fetch_text(url: &str, method: &str, json: Option<&str>) -> Result<String, JsValue> {
+    let init = RequestInit::new();
+    init.set_method(method);
+    if let Some(body) = json {
+        init.set_body(&body.into());
+        let headers = web_sys::Headers::new()?;
+        headers.set("content-type", "application/json")?;
+        init.set_headers(&headers);
+    }
+    let window = web_sys::window().ok_or("window")?;
+    let res: Response = JsFuture::from(window.fetch_with_str_and_init(url, &init))
+        .await?
+        .dyn_into()?;
+    if !res.ok() {
+        return Err(format!("HTTP {}", res.status()).into());
+    }
+    Ok(JsFuture::from(res.text()?)
+        .await?
+        .as_string()
+        .unwrap_or_default())
+}
+
+fn base64url(s: &str) -> Result<Vec<u8>, JsValue> {
+    let mut b64: String = s.trim().replace('-', "+").replace('_', "/");
+    while !b64.len().is_multiple_of(4) {
+        b64.push('=');
+    }
+    let bin = web_sys::window().ok_or("window")?.atob(&b64)?;
+    Ok(bin.chars().map(|c| c as u8).collect())
+}
+
+fn element(id: &str) -> Option<web_sys::Element> {
+    web_sys::window()?.document()?.get_element_by_id(id)
+}
+
+fn status(text: &str) {
+    if let Some(el) = element("push-status") {
+        el.set_text_content(Some(text));
+    }
+}

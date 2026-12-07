@@ -3,6 +3,7 @@
 //! No money and no phone numbers pass through this service. See docs/ARCHITECTURE.md.
 
 pub mod api;
+pub mod app;
 pub mod error;
 pub mod notify;
 pub mod page;
@@ -75,7 +76,10 @@ pub async fn listen(state: AppState) -> Result<(), sqlx::Error> {
 }
 
 pub fn app(state: AppState) -> Router {
-    api::router().merge(page::router()).with_state(state)
+    api::router()
+        .merge(page::router())
+        .merge(app::router())
+        .with_state(state)
 }
 
 pub async fn migrate(db: &PgPool) -> Result<(), sqlx::migrate::MigrateError> {
