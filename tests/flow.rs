@@ -1312,3 +1312,45 @@ async fn look_follows_the_phone_unless_chosen(db: PgPool) {
     let (_, home) = page(&app, "/app", Some(&format!("{me}; pg_utseende=<x>"))).await;
     assert!(home.contains("<body class=\"app\">"));
 }
+
+#[sqlx::test]
+async fn info_pages_and_account_deletion(db: PgPool) {
+    let (app, _) = setup(db.clone());
+    for (uri, text) in [
+        ("/om", "Slik virker det"),
+        ("/personvern", "Bogentech AS"),
+        ("/hjelp", "support@bogentech.no"),
+    ] {
+        let (st, body) = page(&app, uri, None).await;
+        assert_eq!(st, StatusCode::OK, "{uri}");
+        assert!(body.contains(text), "{uri}");
+    }
+    let (_, home) = page(&app, "/app", None).await;
+    assert!(home.contains("href=\"/personvern\""));
+
+    let new = |to: &str| {
+        format!("recipient_label={to}&from_label=Ola&amount_nok=100&theme=jul&wrapping=kraft")
+    };
+    let (_, _, c) = form(&app, "/app/ny", None, &new("Mormor")).await;
+    let me = c.unwrap().split(';').next().unwrap().to_string();
+    let (_, _, c) = form(&app, "/app/ny", None, &new("Morfar")).await;
+    let other = c.unwrap().split(';').next().unwrap().to_string();
+
+    let (_, settings) = page(&app, "/app/innstillinger", Some(&me)).await;
+    assert!(settings.contains("/app/slett-konto"));
+    let (st, loc, cleared) = form(&app, "/app/slett-konto", Some(&me), "").await;
+    assert_eq!((st, loc.as_str()), (StatusCode::SEE_OTHER, "/app"));
+    assert!(cleared.unwrap().contains("Max-Age=0"));
+
+    // Everything of mine is gone; the other device keeps its gift.
+    let (_, home) = page(&app, "/app", Some(&me)).await;
+    assert!(!home.contains("Til Mormor"));
+    let (_, home) = page(&app, "/app", Some(&other)).await;
+    assert!(home.contains("Til Morfar"));
+    let (gifts, devices): (i64, i64) =
+        sqlx::query_as("SELECT (SELECT count(*) FROM gift), (SELECT count(*) FROM device)")
+            .fetch_one(&db)
+            .await
+            .unwrap();
+    assert_eq!((gifts, devices), (1, 1));
+}

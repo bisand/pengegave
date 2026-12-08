@@ -498,6 +498,7 @@ body.app{background:var(--papp);color:var(--blekk);
 .rad.venter .rad-tekst small::before{content:"";display:inline-block;width:9px;height:9px;margin-right:6px;border-radius:50%;background:var(--sol)}
 .rad-belop{font-weight:700;font-variant-numeric:tabular-nums;white-space:nowrap}
 .konto{margin-top:28px;color:var(--dempet)}
+.tekst{line-height:1.55}.tekst ul{padding-left:1.2em}.tekst li{margin:.45em 0}
 .hyller{display:flex;gap:6px;margin:0 0 14px;overflow-x:auto}
 .hyller a{padding:8px 14px;border-radius:999px;color:var(--dempet);text-decoration:none;font-weight:600}
 .hyller a[aria-current]{background:var(--blekk);color:var(--papp)}

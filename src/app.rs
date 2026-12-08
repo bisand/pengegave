@@ -76,6 +76,13 @@ pub fn router(limit: &crate::Limit, login: &crate::Limit) -> Router<AppState> {
         .route("/app/innstillinger", get(settings).post(save_settings))
         .route("/app/gave/{id}/kort", get(card).post(card_design))
         .route("/app/logg-ut", axum::routing::post(logout))
+        .route("/app/slett-konto", axum::routing::post(delete_account))
+        .route("/om", get(|| async { info_page("Slik virker det", ABOUT) }))
+        .route(
+            "/personvern",
+            get(|| async { info_page("Personvern", PRIVACY) }),
+        )
+        .route("/hjelp", get(|| async { info_page("Hjelp", HELP) }))
         .route("/sw.js", get(|| asset("text/javascript", "no-cache", SW)))
         .route(
             "/boot.js",
@@ -146,6 +153,89 @@ async fn asset(kind: &'static str, cache: &'static str, body: &'static [u8]) -> 
     )
         .into_response()
 }
+
+// ---------- about, privacy, help ----------
+
+const INFO_LINKS: &str = "<a href=\"/om\">Slik virker det</a> · <a href=\"/personvern\">Personvern</a> · \
+     <a href=\"/hjelp\">Hjelp</a>";
+
+/// Who answers for the service and its data, named on the privacy and help pages.
+const OPERATOR: &str = "Bogentech AS (org.nr. 935 115 086)";
+const SUPPORT: &str = "support@bogentech.no";
+
+fn info_page(title: &str, body: &str) -> Response {
+    let body = body
+        .replace("{OPERATOR}", OPERATOR)
+        .replace("{SUPPORT}", SUPPORT);
+    page(title, &format!("<article class=\"tekst\">{body}</article>"))
+}
+
+const ABOUT: &str = "<h1>Slik virker det</h1>\
+<p>Pengegave gjør pengegaver til noe du kan pakke inn og gi bort.</p>\
+<ol class=\"steg\">\
+<li><strong>Lag gaven.</strong> Skriv hvem den er til, hvor mye du vil gi og en hilsen. \
+Du får en QR-kode på et gavekort du kan skrive ut eller sende til deg selv.</li>\
+<li><strong>Gi bort kortet.</strong> Mottakeren skanner koden med kameraet og pakker opp gaven \
+på telefonen. Mottakeren trenger ingen app eller konto.</li>\
+<li><strong>Send pengene.</strong> Du får et varsel når gaven er åpnet. Da sender du pengene \
+selv i Vipps, og merker gaven som sendt.</li></ol>\
+<h2>Spleis</h2>\
+<p>Flere kan gi en gave sammen. Hver giver ser bare sitt eget beløp. Summen vises først når \
+gaven er åpnet, og ingen ser hva de andre ga.</p>\
+<h2>Det Pengegave ikke gjør</h2>\
+<p>Pengegave flytter aldri penger og ser aldri kontoen din. Vi lagrer ikke telefonnummer \
+eller e-postadresse. Pengegave er ikke laget av eller knyttet til Vipps.</p>";
+
+const PRIVACY: &str = "<h1>Personvern</h1>\
+<p>{OPERATOR} er ansvarlig for opplysningene i Pengegave. Spørsmål om personvern sender du til \
+<a href=\"mailto:{SUPPORT}\">{SUPPORT}</a>.</p>\
+<h2>Det vi lagrer</h2><ul>\
+<li><strong>Enheten din.</strong> En tilfeldig nøkkel i en informasjonskapsel på telefonen, så den \
+kjenner igjen gavene dine. Hos oss ligger bare en hash av nøkkelen.</li>\
+<li><strong>Gavene.</strong> Det du skriver: hvem gaven er til, hvem den er fra, hilsenen, beløpet og \
+gavepapiret, og når gaven ble laget, åpnet og sendt.</li>\
+<li><strong>Varsler.</strong> Slår du på varsler, lagrer vi adressen som Apple, Google eller Mozilla gir \
+telefonen din for varsler. Selve varselet inneholder bare et gavenummer, ingen navn eller beløp.</li>\
+<li><strong>Innlogging.</strong> E-postadressen din lagres ikke. Vi lagrer en kodet verdi som kjenner igjen \
+kontoen, men som ikke kan gjøres om til adressen. Innloggingskoden og gavekort du ber om på e-post, \
+sendes gjennom vår egen e-posttjeneste. Den holder på adressen i opptil to døgn for å prøve på nytt hvis \
+sendingen feiler, og husker adresser som ikke kan ta imot e-post.</li>\
+<li><strong>Utseende.</strong> Velger du lyst eller mørkt utseende, huskes valget i en informasjonskapsel.</li></ul>\
+<p>Den som åpner en gave, trenger ingen konto. Vi lagrer bare når gaven ble åpnet.</p>\
+<h2>Det vi ikke gjør</h2>\
+<p>Ingen analyseverktøy, ingen reklame og ingen skript fra andre. Vi selger eller deler ikke opplysninger, \
+og vi flytter aldri penger.</p>\
+<h2>Hvor lenge</h2><ul>\
+<li>Avbrutte gaver slettes etter 30 dager.</li>\
+<li>Gaver som aldri blir sendt, slettes etter ett år.</li>\
+<li>Sendte gaver ligger i arkivet ditt til du sletter dem.</li>\
+<li>En enhet uten gaver og uten innlogging slettes etter 30 dager.</li>\
+<li>Innloggingskoder slettes når de går ut, etter 15 minutter.</li></ul>\
+<h2>Hvor</h2>\
+<p>Opplysningene ligger på servere hos Hetzner i EU.</p>\
+<h2>Grunnlag og rettigheter</h2>\
+<p>Vi behandler opplysningene for å levere tjenesten du ber om (personvernforordningen artikkel 6 nr. 1 \
+bokstav b). Du kan be om innsyn, retting og sletting. Du sletter kontoen og alle gavene dine selv under \
+Innstillinger. Du kan også klage til Datatilsynet.</p>";
+
+const HELP: &str = "<h1>Hjelp</h1>\
+<h2>Mottakeren får ikke åpnet gaven</h2>\
+<p>Be mottakeren skanne QR-koden med kameraet på telefonen. En gave med dato kan ikke åpnes før \
+den dagen. En avbrutt gave kan ikke åpnes.</p>\
+<h2>Jeg får ikke varsler</h2>\
+<p>Trykk «Slå på varsler» på forsiden og tillat varsler. På iPhone virker varsler bare når Pengegave \
+er lagt til på Hjem-skjermen eller installert som app.</p>\
+<h2>Hvordan sender jeg pengene?</h2>\
+<p>Når gaven er åpnet, viser gaven en knapp som kopierer beløpet og en som åpner Vipps. Velg mottakeren \
+i Vipps, lim inn beløpet og send. Trykk så «Jeg har sendt pengene».</p>\
+<h2>Kan jeg angre?</h2>\
+<p>Du kan avbryte en gave til pengene er sendt. Avbrutte gaver kan slettes.</p>\
+<h2>Gavene mine på flere telefoner</h2>\
+<p>Logg inn med e-postadressen din på hver telefon. Da deler de samme gaver.</p>\
+<h2>Slette kontoen</h2>\
+<p>Gå til Innstillinger og velg «Slett kontoen».</p>\
+<h2>Kontakt</h2>\
+<p>Skriv til <a href=\"mailto:{SUPPORT}\">{SUPPORT}</a>.</p>";
 
 // ---------- device cookie ----------
 
@@ -385,7 +475,7 @@ async fn home(
         "<span class=\"merke\">Pengegave</span>",
         &format!(
             "<section class=\"pakkehode\">{BOW}\
-             <div class=\"lapp-kort\"><h1>Gavene dine</h1>{tag}</div></section>{tabs}{list}<a class=\"knapp\" href=\"/app/ny\">Lag en ny gave</a>{push}{account}{settings}"
+             <div class=\"lapp-kort\"><h1>Gavene dine</h1>{tag}</div></section>{tabs}{list}<a class=\"knapp\" href=\"/app/ny\">Lag en ny gave</a>{push}{account}{settings}<p class=\"konto\">{INFO_LINKS}</p>"
         ),
     ))
 }
@@ -756,7 +846,14 @@ async fn settings_page(s: &AppState, dev: &Device, notice: &str) -> ApiResult<Re
              <label for=\"dager\">Flytt gaver til arkivet automatisk, så mange dager etter at pengene er sendt</label>\
              <input id=\"dager\" name=\"dager\" type=\"number\" inputmode=\"numeric\" min=\"1\" max=\"3650\" value=\"{days}\">\
              <p class=\"hint\">La feltet stå tomt for å arkivere selv. Arkiverte gaver beholdes til du sletter dem.</p>\
-             <button class=\"knapp\">Lagre</button></form>"
+             <button class=\"knapp\">Lagre</button></form>\
+             <details><summary>Slett kontoen</summary>\
+             <p>Alle gavene dine slettes, også andelene andre har gitt i spleiser du har startet, \
+             og det du har gitt i andres spleiser. Alle enheter som er logget inn på kontoen, logges ut. \
+             Det kan ikke angres.</p>\
+             <form method=\"post\" action=\"/app/slett-konto\">\
+             <button class=\"knapp fare\">Slett kontoen og alle gavene</button></form></details>\
+             <p class=\"konto\">{INFO_LINKS}</p>"
         ),
     ))
 }
@@ -1135,6 +1232,15 @@ async fn login_code(State(s): State<AppState>, dev: Device, Form(f): Form<LoginF
             Err(r) => r,
         },
     }
+}
+
+async fn delete_account(State(s): State<AppState>, dev: Device) -> ApiResult<Response> {
+    api::delete_account(&s, &dev).await?;
+    let mut res = Redirect::to("/app").into_response();
+    let gone = format!("{DEVICE_COOKIE}=; Path=/; Max-Age=0; HttpOnly; SameSite=Lax");
+    res.headers_mut()
+        .insert(header::SET_COOKIE, gone.parse().expect("ascii cookie"));
+    Ok(res)
 }
 
 async fn logout(State(s): State<AppState>, dev: Device) -> ApiResult<Redirect> {

@@ -694,6 +694,25 @@ pub async fn set_archive_after(s: &AppState, dev: &Device, days: Option<i32>) ->
     Ok(())
 }
 
+/// Deletes the account and everything it owns: its gifts (with every giver's share in
+/// them), its shares in others' gifts, and every device logged in to it.
+pub async fn delete_account(s: &AppState, dev: &Device) -> ApiResult<()> {
+    let mut tx = s.db.begin().await?;
+    for q in [
+        "DELETE FROM gift WHERE account_id = $1",
+        "DELETE FROM contribution WHERE account_id = $1",
+        "DELETE FROM device WHERE account_id = $1",
+        "DELETE FROM account WHERE id = $1",
+    ] {
+        sqlx::query(q)
+            .bind(&dev.account_id)
+            .execute(&mut *tx)
+            .await?;
+    }
+    tx.commit().await?;
+    Ok(())
+}
+
 // ---------- spleis ----------
 
 /// What a would-be giver sees before joining. No amounts.

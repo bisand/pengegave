@@ -121,7 +121,7 @@ Varselet inneholder bare `gift_id`. Service workeren åpner `/app/gift/{id}`, og
 - **Enhetsnøkkel:** 256 bit, lagres i IndexedDB hos giveren og bare som SHA-256 på serveren.
 - **Rate limiting:** `tower-governor` per klient-IP på `/g/*`, `/api/g/*`, `/api/join/*` og `/app/join/*`: 60 i støt, så én i sekundet. IP-en kommer fra `X-Forwarded-For`, som Traefik setter selv og ikke tar imot fra klienter; uten proxy foran kan den forfalskes. Telleren er per replika.
 - **Mottakersiden:** Streng CSP (`default-src 'none'`), alt brukerinnhold HTML-escapet, ingen skript.
-- **Persondata:** Bare navn giverne skriver og meldingen. Avbrutte gaver slettes etter 30 dager, gaver som aldri ble sendt etter ett år (`purge_after`). Sendte gaver beholdes i arkivet til hver giver sletter sin del; gaven forsvinner med den siste. Hver replika kjører slettejobben én gang i timen; den sletter også utløpte innloggingskoder. Et push-abonnement som push-tjenesten melder borte (404/410), fjernes fra enheten.
+- **Persondata:** Bare navn giverne skriver og meldingen. Avbrutte gaver slettes etter 30 dager, gaver som aldri ble sendt etter ett år (`purge_after`). Sendte gaver beholdes i arkivet til hver giver sletter sin del; gaven forsvinner med den siste. Hver replika kjører slettejobben én gang i timen; den sletter også utløpte innloggingskoder. Et push-abonnement som push-tjenesten melder borte (404/410), fjernes fra enheten. «Slett kontoen» i Innstillinger sletter kontoen, gavene den har laget (med alle andeler), andelene den har i andres gaver og alle enhetene. Personvernerklæringen står på `/personvern`, hjelp på `/hjelp`, forklaringen på `/om`.
 - **Navn:** «Vipps» brukes bare beskrivende, aldri i logo eller merkevare.
 
 ## Overgangen til Vipps
