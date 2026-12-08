@@ -117,7 +117,7 @@ Varselet inneholder bare `gift_id`. Service workeren åpner `/app/gift/{id}`, og
 - **Engangsåpning:** `opened` settes atomisk. Giveren ser tidspunktet.
 - **Låst til dato:** `unlock_at` håndheves på serveren.
 - **Enhetsnøkkel:** 256 bit, lagres i IndexedDB hos giveren og bare som SHA-256 på serveren.
-- **Rate limiting:** `tower-governor` på de offentlige rutene (ikke lagt inn ennå).
+- **Rate limiting:** `tower-governor` per klient-IP på `/g/*`, `/api/g/*`, `/api/join/*` og `/app/join/*`: 60 i støt, så én i sekundet. IP-en kommer fra `X-Forwarded-For`, som Traefik setter selv og ikke tar imot fra klienter; uten proxy foran kan den forfalskes. Telleren er per replika.
 - **Mottakersiden:** Streng CSP (`default-src 'none'`), alt brukerinnhold HTML-escapet, ingen skript.
 - **Persondata:** Bare navn giverne skriver og meldingen. Slettes 30 dager etter `sent`, ellers etter ett år (`purge_after`; slettejobben er ikke laget ennå).
 - **Navn:** «Vipps» brukes bare beskrivende, aldri i logo eller merkevare.

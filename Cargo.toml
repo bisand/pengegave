@@ -34,6 +34,8 @@ http02 = { package = "http", version = "0.2" }
 # web-push's ece always links OpenSSL; vendoring builds it statically, so musl/scratch still works.
 openssl = { version = "0.10", features = ["vendored"] }
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+tower_governor = { version = "0.8", default-features = false, features = ["axum"] }
+governor = "0.10"
 
 [dev-dependencies]
 tower = { version = "0.5", features = ["util"] }

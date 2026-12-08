@@ -27,14 +27,13 @@ const HEAD: &str = "<link rel=\"manifest\" href=\"/manifest.webmanifest\">\
                     <link rel=\"icon\" href=\"/ikon.svg\">\
                     <script type=\"module\" src=\"/boot.js\"></script>";
 
-pub fn router() -> Router<AppState> {
+pub fn router(limit: &crate::Limit) -> Router<AppState> {
     Router::new()
         .route("/app", get(home))
         .route("/app/ny", get(new_form).post(create))
         .route("/app/gave/{id}", get(gift))
         .route("/app/gave/{id}/sendt", axum::routing::post(sent))
         .route("/app/gave/{id}/avbryt", axum::routing::post(cancel))
-        .route("/app/join/{jt}", get(join_form).post(join))
         .route("/app/logg-inn", get(login_form).post(login_start))
         .route("/app/logg-inn/kode", axum::routing::post(login_code))
         .route("/app/logg-ut", axum::routing::post(logout))
@@ -58,6 +57,11 @@ pub fn router() -> Router<AppState> {
         .route(
             "/ikon.svg",
             get(|| asset("image/svg+xml", "max-age=86400", ICON)),
+        )
+        .merge(
+            Router::new()
+                .route("/app/join/{jt}", get(join_form).post(join))
+                .route_layer(limit.clone()),
         )
 }
 

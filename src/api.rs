@@ -35,7 +35,7 @@ const MAX_NOK: i64 = 100_000;
 pub const THEMES: &[&str] = &["jul", "bursdag", "bryllup", "konfirmasjon", "annet"];
 pub const WRAPPINGS: &[&str] = &["klassisk", "gull", "stripete", "prikkete", "kraft"];
 
-pub fn router() -> Router<AppState> {
+pub fn router(limit: &crate::Limit) -> Router<AppState> {
     Router::new()
         .route("/healthz", get(|| async { "ok" }))
         .route("/api/devices", post(create_device))
@@ -48,10 +48,14 @@ pub fn router() -> Router<AppState> {
         .route("/api/gifts/{id}", get(get_gift).delete(cancel_gift))
         .route("/api/gifts/{id}/qr.svg", get(gift_qr))
         .route("/api/gifts/{id}/sent", post(mark_sent))
-        .route("/api/join/{join_token}", get(join_preview).post(join))
-        .route("/api/g/{token}", get(public_gift))
-        .route("/api/g/{token}/open", post(open_gift))
-        .route("/api/g/{token}/events", get(gift_events))
+        .merge(
+            Router::new()
+                .route("/api/join/{join_token}", get(join_preview).post(join))
+                .route("/api/g/{token}", get(public_gift))
+                .route("/api/g/{token}/open", post(open_gift))
+                .route("/api/g/{token}/events", get(gift_events))
+                .route_layer(limit.clone()),
+        )
 }
 
 // ---------- auth ----------

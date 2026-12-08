@@ -46,6 +46,5 @@ Env: `DATABASE_URL`, `BASE_URL` (put into QR codes), `LISTEN_ADDR`, `DB_MAX_CONN
 
 1. Real-device push test (Android Chrome; iPhone from the home screen) once deployed.
 2. Native iOS/Android shells (Tauri 2) around the same UI, with native push.
-3. Rate limiting on `/api/g/*`, `/g/*` and `/api/join/*` with `tower-governor`.
-4. Purge job for rows past `purge_after`; clear device push fields on 404/410.
-5. Test `vipps://` from Safari and Chrome on iOS and Android.
+3. Purge job for rows past `purge_after`; clear device push fields on 404/410.
+4. Test `vipps://` from Safari and Chrome on iOS and Android.

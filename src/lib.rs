@@ -14,8 +14,12 @@ pub mod token;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use axum::Router;
+use governor::middleware::NoOpMiddleware;
 use sqlx::{PgPool, postgres::PgListener};
 use tokio::sync::broadcast;
+use tower_governor::{
+    GovernorLayer, governor::GovernorConfigBuilder, key_extractor::SmartIpKeyExtractor,
+};
 
 use mail::{DynMailer, LogMailer};
 use notify::DynNotifier;
@@ -84,10 +88,37 @@ pub async fn listen(state: AppState) -> Result<(), sqlx::Error> {
     }
 }
 
+/// Per-IP limit on the routes anyone can hit by guessing a token.
+pub type Limit = GovernorLayer<SmartIpKeyExtractor, NoOpMiddleware, axum::body::Body>;
+
+/// Burst of 60, then one request a second per client IP. Generous because
+/// carrier NAT puts many phones behind one address.
+/// shortcut: the count is per replica (2 replicas double it); move to Postgres
+/// or Redis only if abuse shows up.
+fn limit() -> Limit {
+    let config = GovernorConfigBuilder::default()
+        // Behind Traefik, which drops client-sent X-Forwarded-For/X-Real-Ip and sets its own.
+        .key_extractor(SmartIpKeyExtractor)
+        .per_second(1)
+        .burst_size(60)
+        .finish()
+        .expect("valid rate limit");
+    let limiter = config.limiter().clone();
+    tokio::spawn(async move {
+        let mut tick = tokio::time::interval(std::time::Duration::from_secs(60));
+        loop {
+            tick.tick().await;
+            limiter.retain_recent();
+        }
+    });
+    GovernorLayer::new(config)
+}
+
 pub fn app(state: AppState) -> Router {
-    api::router()
-        .merge(page::router())
-        .merge(app::router())
+    let limit = limit();
+    api::router(&limit)
+        .merge(page::router(&limit))
+        .merge(app::router(&limit))
         .with_state(state)
 }
 

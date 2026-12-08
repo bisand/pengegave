@@ -4,12 +4,14 @@
 use std::sync::{Arc, Mutex};
 
 use axum::{
+    Extension, Router,
     body::Body,
+    extract::ConnectInfo,
     http::{Request, StatusCode, header},
 };
 use http_body_util::BodyExt;
 use pengegave::{
-    AppState, app,
+    AppState,
     notify::{Notifier, PushTarget},
 };
 use serde_json::{Value, json};
@@ -34,6 +36,15 @@ impl Recorder {
         e.sort();
         e
     }
+}
+
+/// The app as one client at `ip` sees it (the rate limit keys on the peer address).
+fn app_from(state: AppState, ip: [u8; 4]) -> Router {
+    pengegave::app(state).layer(Extension(ConnectInfo(std::net::SocketAddr::from((ip, 1)))))
+}
+
+fn app(state: AppState) -> Router {
+    app_from(state, [127, 0, 0, 1])
 }
 
 fn setup(db: PgPool) -> (axum::Router, Arc<Recorder>) {
@@ -767,4 +778,34 @@ async fn login_code_locks_after_five_tries(db: PgPool) {
     .await;
     assert_eq!(st, StatusCode::BAD_REQUEST);
     assert_eq!(body["error"], "code expired");
+}
+
+#[sqlx::test]
+async fn token_routes_are_rate_limited_per_ip(db: PgPool) {
+    let state = AppState::new(db, Arc::new(Recorder::default()), "https://pengegave.eu");
+    let guesser = app_from(state, [203, 0, 113, 7]);
+    let mut statuses = Vec::new();
+    for _ in 0..61 {
+        let (s, _) = call(&guesser, "GET", "/api/g/gjett", None, None).await;
+        statuses.push(s);
+    }
+    assert!(statuses[..60].iter().all(|s| *s == StatusCode::NOT_FOUND));
+    assert_eq!(statuses[60], StatusCode::TOO_MANY_REQUESTS);
+    // Same address on the HTML route shares the budget.
+    let (s, _) = send(
+        &guesser,
+        Request::get("/g/gjett").body(Body::empty()).unwrap(),
+    )
+    .await;
+    assert_eq!(s, StatusCode::TOO_MANY_REQUESTS);
+
+    // Another client (as Traefik reports it) still gets through.
+    let req = Request::get("/api/g/gjett")
+        .header("x-forwarded-for", "198.51.100.1")
+        .body(Body::empty())
+        .unwrap();
+    assert_eq!(send(&guesser, req).await.0, StatusCode::NOT_FOUND);
+    // Routes outside the limit stay open for the guesser.
+    let req = Request::get("/healthz").body(Body::empty()).unwrap();
+    assert_eq!(send(&guesser, req).await.0, StatusCode::OK);
 }

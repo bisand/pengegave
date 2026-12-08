@@ -18,13 +18,17 @@ use crate::{
     error::ApiError,
 };
 
-pub fn router() -> Router<AppState> {
+pub fn router(limit: &crate::Limit) -> Router<AppState> {
     Router::new()
-        .route("/g/{token}", get(gift_page))
-        .route("/g/{token}/open", post(open_page))
         .route("/stil.css", get(css))
         .route("/lyd/apne.wav", get(chime))
         .route("/", get(|| async { Redirect::to("/app") }))
+        .merge(
+            Router::new()
+                .route("/g/{token}", get(gift_page))
+                .route("/g/{token}/open", post(open_page))
+                .route_layer(limit.clone()),
+        )
 }
 
 const CSP: &str = "default-src 'none'; style-src 'self'; media-src 'self'; \
