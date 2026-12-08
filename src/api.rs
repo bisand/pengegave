@@ -818,6 +818,8 @@ pub struct PublicGift {
     pub wrapping: String,
     pub unlock_at: Option<i64>,
     pub status: String,
+    #[serde(skip)]
+    pub recipient_account_id: Option<String>,
 }
 
 impl PublicGift {
@@ -830,7 +832,7 @@ pub async fn find_public(s: &AppState, tok: &str) -> ApiResult<PublicGift> {
     let mut g: PublicGift = sqlx::query_as(
         "SELECT g.id, g.recipient_label, \
          (SELECT SUM(amount_nok)::BIGINT FROM contribution WHERE gift_id = g.id) AS amount_nok, \
-         g.message, g.theme, g.wrapping, g.unlock_at, g.status \
+         g.message, g.theme, g.wrapping, g.unlock_at, g.status, g.recipient_account_id \
          FROM gift g WHERE g.token = $1 AND g.status != 'cancelled'",
     )
     .bind(tok)
@@ -852,17 +854,64 @@ pub async fn find_public(s: &AppState, tok: &str) -> ApiResult<PublicGift> {
     Ok(g)
 }
 
-/// Idempotent: only the first call moves `created -> opened` and notifies every giver.
-pub async fn open(s: &AppState, tok: &str) -> ApiResult<PublicGift> {
+/// A gift this account opened: what the recipient sees under Mottatt.
+#[derive(sqlx::FromRow)]
+pub struct ReceivedGift {
+    pub token: String,
+    pub wrapping: String,
+    pub amount_nok: i64,
+    /// Giver names, organizer first, as on the gift page.
+    pub from: Vec<String>,
+    pub opened_at: i64,
+}
+
+pub async fn received(s: &AppState, dev: &Device) -> ApiResult<Vec<ReceivedGift>> {
+    Ok(sqlx::query_as(
+        "SELECT g.token, g.wrapping, g.opened_at, \
+         (SELECT SUM(amount_nok)::BIGINT FROM contribution WHERE gift_id = g.id) AS amount_nok, \
+         ARRAY(SELECT c.from_label FROM contribution c WHERE c.gift_id = g.id \
+               ORDER BY c.account_id = g.account_id DESC, c.created_at, c.from_label) AS \"from\" \
+         FROM gift g WHERE g.recipient_account_id = $1 AND g.status IN ('opened', 'sent') \
+         ORDER BY g.opened_at DESC",
+    )
+    .bind(&dev.account_id)
+    .fetch_all(&s.db)
+    .await?)
+}
+
+/// An opened gift belongs to whoever opened it: only that account and the givers may see
+/// it again. Gifts opened before openers were recorded stay visible to the link.
+pub async fn may_see(s: &AppState, g: &PublicGift, dev: Option<&Device>) -> ApiResult<bool> {
+    let Some(owner) = g.recipient_account_id.as_deref() else {
+        return Ok(true);
+    };
+    let Some(dev) = dev else { return Ok(false) };
+    if dev.account_id == owner {
+        return Ok(true);
+    }
+    Ok(sqlx::query_scalar(
+        "SELECT EXISTS (SELECT 1 FROM contribution WHERE gift_id = $1 AND account_id = $2)",
+    )
+    .bind(&g.id)
+    .bind(&dev.account_id)
+    .fetch_one(&s.db)
+    .await?)
+}
+
+/// Idempotent: only the first call moves `created -> opened`, notifies every giver and
+/// records `recipient` (the opener's account), so the gift is listed as received there.
+pub async fn open(s: &AppState, tok: &str, recipient: Option<&str>) -> ApiResult<PublicGift> {
     let g = find_public(s, tok).await?;
     if let Some(u) = g.locked_until() {
         return Err(ApiError::Locked(u));
     }
     let opened = sqlx::query(
-        "UPDATE gift SET status = 'opened', opened_at = $1 WHERE token = $2 AND status = 'created'",
+        "UPDATE gift SET status = 'opened', opened_at = $1, recipient_account_id = $3 \
+         WHERE token = $2 AND status = 'created'",
     )
     .bind(now())
     .bind(tok)
+    .bind(recipient)
     .execute(&s.db)
     .await?;
     if opened.rows_affected() == 1 {
@@ -890,16 +939,26 @@ pub async fn open(s: &AppState, tok: &str) -> ApiResult<PublicGift> {
 
 async fn public_gift(
     State(s): State<AppState>,
+    headers: HeaderMap,
     Path(tok): Path<String>,
 ) -> ApiResult<Json<PublicGift>> {
-    Ok(Json(find_public(&s, &tok).await?))
+    let g = find_public(&s, &tok).await?;
+    let dev = authenticate(&s, &headers).await?;
+    if !may_see(&s, &g, dev.as_ref()).await? {
+        return Err(ApiError::Conflict("already opened by someone else"));
+    }
+    Ok(Json(g))
 }
 
 async fn open_gift(
     State(s): State<AppState>,
+    headers: HeaderMap,
     Path(tok): Path<String>,
 ) -> ApiResult<Json<PublicGift>> {
-    Ok(Json(open(&s, &tok).await?))
+    let dev = authenticate(&s, &headers).await?;
+    Ok(Json(
+        open(&s, &tok, dev.as_ref().map(|d| d.account_id.as_str())).await?,
+    ))
 }
 
 /// SSE: the current status first, then every change for this gift.

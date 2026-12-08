@@ -216,7 +216,9 @@ kontoen, men som ikke kan gjøres om til adressen. Innloggingskoden og gavekort 
 sendes gjennom vår egen e-posttjeneste. E-posten og adressen slettes der etter 30 dager. \
 Adresser som ikke kan ta imot e-post, huskes bare som en kodet verdi.</li>\
 <li><strong>Utseende.</strong> Velger du lyst eller mørkt utseende, huskes valget i en informasjonskapsel.</li></ul>\
-<p>Den som åpner en gave, trenger ingen konto. Vi lagrer bare når gaven ble åpnet.</p>\
+<p>Den som åpner en gave, trenger ingen konto. Telefonen får en nøkkel som over, og gaven knyttes til den, \
+så du finner den igjen under Mottatt. Giverne ser bare at og når gaven ble åpnet, ikke hvem som åpnet den. \
+En mottatt gave forsvinner når giverne sletter den.</p>\
 <h2>Det vi ikke gjør</h2>\
 <p>Ingen analyseverktøy, ingen reklame og ingen skript fra andre. Vi selger eller deler ikke opplysninger, \
 og vi flytter aldri penger.</p>\
@@ -255,7 +257,10 @@ i Vipps, lim inn beløpet og send. Trykk så «Jeg har sendt pengene».</p>\
 // ---------- device cookie ----------
 
 /// The caller's device, or a new one plus the `Set-Cookie` that remembers it.
-async fn ensure_device(s: &AppState, headers: &HeaderMap) -> ApiResult<(Device, Option<String>)> {
+pub(crate) async fn ensure_device(
+    s: &AppState,
+    headers: &HeaderMap,
+) -> ApiResult<(Device, Option<String>)> {
     if let Some(dev) = api::authenticate(s, headers).await? {
         return Ok((dev, None));
     }
@@ -273,7 +278,7 @@ async fn ensure_device(s: &AppState, headers: &HeaderMap) -> ApiResult<(Device, 
     Ok((dev, Some(cookie)))
 }
 
-fn redirect(to: &str, cookie: Option<String>) -> Response {
+pub(crate) fn redirect(to: &str, cookie: Option<String>) -> Response {
     let mut res = Redirect::to(to).into_response();
     if let Some(c) = cookie.and_then(|c| c.parse().ok()) {
         res.headers_mut().insert(header::SET_COOKIE, c);
@@ -377,7 +382,12 @@ struct HomeQuery {
 }
 
 /// The shelves of the home list, as (query value, tab label).
-const SHELVES: [(&str, &str); 3] = [("", "Aktive"), ("arkiv", "Arkiv"), ("avbrutt", "Avbrutt")];
+const SHELVES: [(&str, &str); 4] = [
+    ("", "Aktive"),
+    ("arkiv", "Arkiv"),
+    ("avbrutt", "Avbrutt"),
+    ("mottatt", "Mottatt"),
+];
 
 fn shelf_link(g: &GiftView) -> (&'static str, &'static str) {
     if g.status == "cancelled" {
@@ -400,9 +410,11 @@ async fn home(
         "avbrutt" => api::Shelf::Cancelled,
         _ => api::Shelf::Active,
     };
+    // Mottatt: gifts this account opened, not ones it gave.
+    let on_received = q.vis == "mottatt";
     let gifts = match &dev {
-        Some(dev) => api::list(&s, dev, shelf).await?,
-        None => Vec::new(),
+        Some(dev) if !on_received => api::list(&s, dev, shelf).await?,
+        _ => Vec::new(),
     };
     let tabs: String = SHELVES
         .iter()
@@ -412,12 +424,13 @@ async fn home(
             } else {
                 format!("/app?vis={key}")
             };
-            let current =
-                if *key == q.vis.as_str() || (key.is_empty() && shelf == api::Shelf::Active) {
-                    " aria-current=\"page\""
-                } else {
-                    ""
-                };
+            let current = if *key == q.vis.as_str()
+                || (key.is_empty() && shelf == api::Shelf::Active && !on_received)
+            {
+                " aria-current=\"page\""
+            } else {
+                ""
+            };
             format!("<a href=\"{href}\"{current}>{label}</a>")
         })
         .collect();
@@ -452,7 +465,13 @@ async fn home(
     };
     let mut gifts = gifts;
     gifts.sort_by_key(|g| !waiting(g)); // stable: the newest-first order stays within each group
-    let list = if gifts.is_empty() && shelf == api::Shelf::Archive {
+    let list = if on_received {
+        let got = match &dev {
+            Some(dev) => api::received(&s, dev).await?,
+            None => Vec::new(),
+        };
+        received_list(&got)
+    } else if gifts.is_empty() && shelf == api::Shelf::Archive {
         "<p class=\"hint\">Arkivet er tomt. Gaver som er åpnet og betalt, havner her, \
          av seg selv etter en stund eller når du arkiverer dem.</p>"
             .to_string()
@@ -493,6 +512,33 @@ async fn home(
              <div class=\"lapp-kort\"><h1>Gavene dine</h1>{tag}</div></section>{tabs}{list}<a class=\"knapp\" href=\"/app/ny\">Lag en ny gave</a>{push}{account}{settings}<p class=\"konto\">{INFO_LINKS}</p>"
         ),
     ))
+}
+
+fn received_list(got: &[api::ReceivedGift]) -> String {
+    if got.is_empty() {
+        return "<p class=\"hint\">Gaver du åpner, havner her, så du ser hva du har fått og fra hvem.</p>"
+            .to_string();
+    }
+    let items: String = got
+        .iter()
+        .map(|g| {
+            format!(
+                "<li><a class=\"rad\" href=\"/g/{tok}\">\
+                 <span class=\"pakke papir-{wrap}\" aria-hidden=\"true\"></span>\
+                 <span class=\"rad-tekst\"><strong>Fra {from}</strong><small>Åpnet {when}</small></span>\
+                 <span class=\"rad-belop\">{amount}</span></a></li>",
+                tok = esc(&g.token),
+                wrap = esc(&g.wrapping),
+                from = match crate::page::names(&g.from) {
+                    n if n.is_empty() => "ukjent".to_string(),
+                    n => esc(&n),
+                },
+                when = date(g.opened_at),
+                amount = kroner(g.amount_nok),
+            )
+        })
+        .collect();
+    format!("<ul class=\"liste\">{items}</ul>")
 }
 
 fn state_text(g: &GiftView) -> String {

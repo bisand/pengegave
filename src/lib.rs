@@ -185,9 +185,10 @@ pub async fn purge(db: &PgPool, now: i64) -> Result<u64, sqlx::Error> {
         .bind(now)
         .execute(db)
         .await?;
-    // Anonymous accounts that never made or joined a gift in 30 days: nothing to keep.
+    // Anonymous accounts that never made, joined or opened a gift in 30 days: nothing to keep.
     let idle = "SELECT a.id FROM account a WHERE a.email_hash IS NULL AND a.created_at < $1 \
         AND NOT EXISTS (SELECT 1 FROM gift g WHERE g.account_id = a.id) \
+        AND NOT EXISTS (SELECT 1 FROM gift g WHERE g.recipient_account_id = a.id) \
         AND NOT EXISTS (SELECT 1 FROM contribution c WHERE c.account_id = a.id)";
     let mut tx = db.begin().await?;
     sqlx::query(&format!("DELETE FROM device WHERE account_id IN ({idle})"))

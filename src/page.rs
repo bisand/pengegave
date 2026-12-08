@@ -7,7 +7,7 @@ use std::{f32::consts::TAU, fmt::Write, sync::LazyLock};
 use axum::{
     Router,
     extract::{Path, State},
-    http::{StatusCode, header},
+    http::{HeaderMap, StatusCode, header},
     response::{Html, IntoResponse, Redirect, Response},
     routing::{get, post},
 };
@@ -64,18 +64,38 @@ async fn scan_help() -> Response {
     )
 }
 
-async fn gift_page(State(s): State<AppState>, Path(tok): Path<String>) -> Response {
-    match api::find_public(&s, &tok).await {
-        Ok(g) => html(StatusCode::OK, &render(&tok, &g)),
+async fn gift_page(
+    State(s): State<AppState>,
+    headers: HeaderMap,
+    Path(tok): Path<String>,
+) -> Response {
+    let seen = async {
+        let g = api::find_public(&s, &tok).await?;
+        let dev = api::authenticate(&s, &headers).await?;
+        let ok = api::may_see(&s, &g, dev.as_ref()).await?;
+        Ok::<_, ApiError>((g, ok))
+    };
+    match seen.await {
+        Ok((g, true)) => html(StatusCode::OK, &render(&tok, &g)),
+        Ok((_, false)) => html(StatusCode::CONFLICT, &taken()),
         Err(ApiError::NotFound) => html(StatusCode::NOT_FOUND, &not_found()),
         Err(e) => e.into_response(),
     }
 }
 
 /// Post/redirect/get, so a reload never re-posts. Opening twice is harmless anyway.
-async fn open_page(State(s): State<AppState>, Path(tok): Path<String>) -> Response {
-    match api::open(&s, &tok).await {
-        Ok(_) | Err(ApiError::Locked(_)) => Redirect::to(&format!("/g/{tok}")).into_response(),
+/// The opener's device (a new one for a first-time visitor) gets the gift under Mottatt.
+async fn open_page(
+    State(s): State<AppState>,
+    headers: HeaderMap,
+    Path(tok): Path<String>,
+) -> Response {
+    let (dev, cookie) = match crate::app::ensure_device(&s, &headers).await {
+        Ok(d) => d,
+        Err(e) => return e.into_response(),
+    };
+    match api::open(&s, &tok, Some(&dev.account_id)).await {
+        Ok(_) | Err(ApiError::Locked(_)) => crate::app::redirect(&format!("/g/{tok}"), cookie),
         Err(ApiError::NotFound) => html(StatusCode::NOT_FOUND, &not_found()),
         Err(e) => e.into_response(),
     }
@@ -128,6 +148,8 @@ fn render(tok: &str, g: &PublicGift) -> String {
         "<img class=\"motiv\" src=\"/motiv/{}.svg\" alt=\"\" width=\"80\" height=\"80\">",
         esc(&g.theme)
     );
+    // The native app has no browser chrome: without these links an opened gift is a dead end.
+    let back = "<header class=\"topp\"><a class=\"tilbake\" href=\"/app\">Gavene dine</a></header>";
     let main = if g.status == "created" {
         if g.locked_until().is_some() {
             format!(
@@ -164,11 +186,28 @@ fn render(tok: &str, g: &PublicGift) -> String {
              <span class=\"gave\">{BOX}</span><span class=\"konfetti\">{confetti}</span></div>\
              <section class=\"kort\">{motif}<h1>Til {to}</h1>\
              <p class=\"belop\">{amount}</p>{from}{message}{sent}</section>\
+             <a class=\"ferdig\" href=\"/app?vis=mottatt\">Ferdig</a>\
              <audio src=\"/lyd/apne.wav\" autoplay></audio>",
             amount = kroner(g.amount_nok),
         )
     };
-    layout(&format!("En gave til {to}"), &class, &main)
+    layout(
+        &format!("En gave til {to}"),
+        &class,
+        &format!("{back}{main}"),
+    )
+}
+
+/// Someone else opened this gift: it is theirs now, and its contents stay with them.
+fn taken() -> String {
+    layout(
+        "Gaven er allerede åpnet",
+        "tema-annet papir-klassisk",
+        "<header class=\"topp\"><a class=\"tilbake\" href=\"/app\">Gavene dine</a></header>\
+         <h1>Gaven er allerede åpnet</h1><p class=\"hint\">Bare den som åpnet gaven, kan se den. \
+         Åpnet du den selv i en annen nettleser eller på en annen telefon? Logg inn med samme \
+         e-post begge steder, så finner du den under Mottatt.</p>",
+    )
 }
 
 fn not_found() -> String {
@@ -195,7 +234,7 @@ pub(crate) fn esc(s: &str) -> String {
 }
 
 /// "Mormor", "Mormor og Ola", "Mormor, Ola og Kari".
-fn names(n: &[String]) -> String {
+pub(crate) fn names(n: &[String]) -> String {
     match n {
         [] => String::new(),
         [one] => one.clone(),
@@ -412,6 +451,8 @@ h1{font:600 2rem/1.15 "Fraunces 72pt Soft",Georgia,serif;margin:.2em 0 .4em}
 .fra{font-size:1.15rem;margin:.2em 0 .8em}
 blockquote{margin:0;padding:12px 16px;border-radius:12px;background:#f4f1ec;font-style:italic;white-space:pre-line}
 .sendt{margin:1em 0 0;font-weight:600}
+.ferdig{display:inline-block;margin-top:22px;padding:12px 32px;border-radius:14px;background:#fffdf8;color:#222;
+ font-weight:600;text-decoration:none;box-shadow:0 10px 24px rgba(0,0,0,.2);animation:opp .8s ease-out 2.6s both}
 
 /* giver app: docs/DESIGN.md */
 /* A violet present on a neutral page: white gift tags, plum ink, violet ribbon, tangerine for
