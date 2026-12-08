@@ -13,17 +13,17 @@ A Tauri 2 shell around the giver app at https://pengegave.eu/app. No JavaScript 
 
 ## Before the first build
 
-1. Install CocoaPods (Tauri's iOS init requires it; `gem install` needs sudo, so use Homebrew):
-   ```sh
-   brew install cocoapods
-   ```
-2. Generate the Xcode project, and commit `gen/apple` afterwards:
-   ```sh
-   cd native && cargo tauri ios init
-   ```
-   Check that `gen/apple/pengegave-app_iOS/pengegave-app_iOS.entitlements` lists
-   `applinks:pengegave.eu` under `com.apple.developer.associated-domains` (the deep-link plugin
-   writes it on build).
+`gen/apple` (the Xcode project) is committed. Building needs CocoaPods
+(`brew install cocoapods`; Tauri's own attempt uses `gem install`, which needs sudo).
+The deep-link plugin keeps `applinks:pengegave.eu` in
+`gen/apple/pengegave-app_iOS/pengegave-app_iOS.entitlements` on every build.
+
+Tauri refuses to build for the simulator unless a simulator runtime matching Xcode's SDK is
+installed (`Xcode Simulator SDK 27.2 is not installed`). Either install it
+(`xcodebuild -downloadPlatform iOS`, several GB) or build anyway with an older runtime by
+putting a fake `xcrun` first on PATH that answers `simctl list runtimes --json` with
+`{"runtimes":[{"isAvailable":true,"version":"99.0","name":"iOS 99.0"}]}` and passes
+everything else to `/usr/bin/xcrun`. The app targets iOS 16, so it runs on the older runtime.
 
 ## What you must fill in
 
@@ -46,7 +46,8 @@ cd native
 cargo tauri ios dev                      # simulator: pick one from the list
 cargo tauri ios dev --open               # or open Xcode and run from there
 cargo tauri ios dev "<your iPhone>"      # device: needs the team and signing above
-cargo tauri ios build                    # release .ipa
+cargo tauri ios build --debug --target aarch64-sim   # .app for the simulator
+cargo tauri ios build                    # release .ipa (needs signing)
 cargo test && cargo clippy --all-targets -- -D warnings
 ```
 
