@@ -24,7 +24,7 @@ the user**, **not used for tracking**.
 | Category | Data type | Why it is declared |
 |---|---|---|
 | Contact Info | Name | The "fra" name a giver writes on a gift. |
-| Contact Info | Email Address | Login and gift cards by email. The app stores only an HMAC, but the mail service (postbud) keeps message bodies for 30 days and the address in its delivery record for good. |
+| Contact Info | Email Address | Login and gift cards by email. The app stores only an HMAC, but the mail service (postbud) deletes the message and the address after 30 days (postbud v0.21.0, per-tenant retention) and keeps bounced addresses only as a keyed hash. |
 | User Content | Other User Content | The recipient's name, the greeting, the amount and the gift paper. |
 | Identifiers | User ID | The random device key and the account it belongs to. |
 | Identifiers | Device ID | The push address Apple gives the phone for notifications. Today only the web app stores one; the iOS app does once native push ships. Declared now so the label stays right. |

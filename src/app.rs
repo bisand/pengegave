@@ -198,8 +198,8 @@ gavepapiret, og når gaven ble laget, åpnet og sendt.</li>\
 telefonen din for varsler. Selve varselet inneholder bare et gavenummer, ingen navn eller beløp.</li>\
 <li><strong>Innlogging.</strong> E-postadressen din lagres ikke. Vi lagrer en kodet verdi som kjenner igjen \
 kontoen, men som ikke kan gjøres om til adressen. Innloggingskoden og gavekort du ber om på e-post, \
-sendes gjennom vår egen e-posttjeneste. Selve e-posten slettes der etter 30 dager, men tjenesten fører \
-en logg over hvilke adresser den har sendt til og om e-posten kom fram. Den loggen slettes ikke.</li>\
+sendes gjennom vår egen e-posttjeneste. E-posten og adressen slettes der etter 30 dager. \
+Adresser som ikke kan ta imot e-post, huskes bare som en kodet verdi.</li>\
 <li><strong>Utseende.</strong> Velger du lyst eller mørkt utseende, huskes valget i en informasjonskapsel.</li></ul>\
 <p>Den som åpner en gave, trenger ingen konto. Vi lagrer bare når gaven ble åpnet.</p>\
 <h2>Det vi ikke gjør</h2>\
