@@ -470,7 +470,12 @@ async fn home(
             Some(dev) => api::received(&s, dev).await?,
             None => Vec::new(),
         };
-        received_list(&got)
+        let keep = if dev.as_ref().is_some_and(|d| d.signed_in) || got.is_empty() {
+            ""
+        } else {
+            crate::page::KEEP_IT
+        };
+        format!("{keep}{}", received_list(&got))
     } else if gifts.is_empty() && shelf == api::Shelf::Archive {
         "<p class=\"hint\">Arkivet er tomt. Gaver som er åpnet og betalt, havner her, \
          av seg selv etter en stund eller når du arkiverer dem.</p>"

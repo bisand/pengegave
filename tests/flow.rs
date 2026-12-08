@@ -1423,6 +1423,11 @@ async fn opened_gifts_are_received_by_the_opener(db: PgPool) {
     // A way out of the gift page, back to the app.
     let (_, gift_page) = page(&app, &format!("/g/{tok}"), Some(&kari)).await;
     assert!(gift_page.contains("href=\"/app\"") && gift_page.contains(">Ferdig</a>"));
+    // Not signed in: told to log in, or the gift lives only in this browser.
+    assert!(
+        gift_page.contains("href=\"/app/logg-inn\"")
+            && mine.contains("href=\"/app/logg-inn\">Logg inn</a> for å ta vare")
+    );
 
     // Opening again, by anyone, doesn't move it; the giver never gets it as received.
     let (_, _, other) = form(&app, &format!("/g/{tok}/open"), None, "").await;
