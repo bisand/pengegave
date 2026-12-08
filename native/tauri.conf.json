@@ -25,7 +25,7 @@
     "iOS": {
       "minimumSystemVersion": "16.0",
       "developmentTeam": "5SX2347529",
-      "bundleVersion": "2"
+      "bundleVersion": "3"
     }
   },
   "plugins": {
