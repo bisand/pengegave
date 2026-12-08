@@ -48,7 +48,7 @@ spec:
             - name: POSTBUD_KEY
               valueFrom: { secretKeyRef: { name: login, key: postbud-key } }
             - { name: POSTBUD_URL, value: "http://postbud:30080" }
-            - { name: MAIL_FROM, value: "Pengegave <no-reply@pengegave.eu>" }
+            - { name: MAIL_FROM, value: no-reply@pengegave.eu }
           volumeMounts:
             - { name: vapid, mountPath: /vapid, readOnly: true }
           readinessProbe:

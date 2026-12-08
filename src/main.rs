@@ -52,7 +52,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         state.mailer = Arc::new(Postbud {
             url,
             key,
-            from: env("MAIL_FROM", "Pengegave <no-reply@pengegave.eu>"),
+            from: env("MAIL_FROM", "no-reply@pengegave.eu"),
             http: reqwest::Client::builder()
                 .timeout(std::time::Duration::from_secs(10))
                 .build()?,

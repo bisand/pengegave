@@ -26,7 +26,7 @@ cargo run                                    # http://localhost:3000, migrates a
 ./scripts/build-client.sh                    # after changing client/: rebuilds static/pkg (commit it)
 ```
 
-Env: `DATABASE_URL`, `BASE_URL` (put into QR codes), `LISTEN_ADDR`, `DB_MAX_CONNECTIONS`, `VAPID_KEY_FILE` (P-256 PEM; unset = pushes are only logged), `VAPID_SUBJECT`, `EMAIL_HASH_KEY` (≥32 chars, never rotate), `POSTBUD_URL` + `POSTBUD_KEY` (unset = login codes are only logged), `MAIL_FROM`.
+Env: `DATABASE_URL`, `BASE_URL` (put into QR codes), `LISTEN_ADDR`, `DB_MAX_CONNECTIONS`, `VAPID_KEY_FILE` (P-256 PEM; unset = pushes are only logged), `VAPID_SUBJECT`, `EMAIL_HASH_KEY` (≥32 chars, never rotate), `POSTBUD_URL` + `POSTBUD_KEY` (unset = login codes are only logged), `MAIL_FROM` (bare address).
 
 ## Layout
 
