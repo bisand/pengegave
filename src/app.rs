@@ -145,7 +145,9 @@ fn subpage(title: &str, back: &str, back_text: &str, main: &str) -> Response {
 }
 
 fn shell(title: &str, bar: &str, main: &str) -> Response {
-    let main = format!("<header class=\"topp\">{bar}</header>{main}");
+    // The native app opens the camera on this link; browsers get instructions.
+    let scan = "<a class=\"skann\" href=\"/app/skann\">Skann QR-kode</a>";
+    let main = format!("<header class=\"topp\">{bar}{scan}</header>{main}");
     html_with_csp(
         StatusCode::OK,
         &layout_with_head(title, "app", HEAD, &main),

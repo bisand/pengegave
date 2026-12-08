@@ -58,6 +58,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                 .build()?,
         });
     }
+    state.apple_app_id = std::env::var("APPLE_APP_ID").ok();
     let listener_state = state.clone();
     tokio::spawn(async move {
         if let Err(e) = listen(listener_state).await {

@@ -43,7 +43,7 @@ Alt skrives i Rust. Det eneste unntaket er service workeren, siden nettleseren k
 | Sanntid | Server-Sent Events, fordelt mellom replikaer med Postgres `LISTEN/NOTIFY` | Ferdig (`/api/g/{token}/events`) |
 | QR | crate `qrcode`, SVG | Ferdig |
 | Service worker | `static/sw.js`, ca. 30 linjer JS: viser varselet, åpner gaven ved trykk | Ferdig |
-| Native apper | iOS og Android rundt samme web-UI (Tauri 2), native push | Ikke startet |
+| Native apper | iOS og Android rundt samme web-UI (Tauri 2), native push | iOS-skall i `native/` (QR-skanning, Universal Links); mangler APNs og Android |
 | Drift | Statisk musl-binær i scratch-image, Hetzner-klyngen (k3s, Flux) | Manifester i `deploy/`, ikke rullet ut |
 
 ## Skalering

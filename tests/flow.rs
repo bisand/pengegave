@@ -930,3 +930,34 @@ async fn gift_card_print_design_and_mail(db: PgPool) {
         StatusCode::OK
     );
 }
+
+#[sqlx::test]
+async fn apple_app_site_association(db: PgPool) {
+    let path = "/.well-known/apple-app-site-association";
+    let mut state = AppState::new(db, Arc::new(Recorder::default()), "https://pengegave.eu");
+    let (st, _) = page(&app(state.clone()), path, None).await;
+    assert_eq!(st, StatusCode::NOT_FOUND);
+
+    state.apple_app_id = Some("TEAM123456.eu.pengegave.app".into());
+    let res = app(state)
+        .oneshot(Request::get(path).body(Body::empty()).unwrap())
+        .await
+        .unwrap();
+    assert_eq!(res.status(), StatusCode::OK);
+    assert_eq!(res.headers()[header::CONTENT_TYPE], "application/json");
+    let body = res.into_body().collect().await.unwrap().to_bytes();
+    let v: Value = serde_json::from_slice(&body).unwrap();
+    let d = &v["applinks"]["details"][0];
+    assert_eq!(d["appIDs"][0], "TEAM123456.eu.pengegave.app");
+    assert_eq!(d["components"][0]["/"], "/g/*");
+}
+
+#[sqlx::test]
+async fn scan_link_and_browser_help(db: PgPool) {
+    let (app, _) = setup(db);
+    let (_, home) = page(&app, "/app", None).await;
+    assert!(home.contains("href=\"/app/skann\""));
+    let (st, help) = page(&app, "/app/skann", None).await;
+    assert_eq!(st, StatusCode::OK);
+    assert!(help.contains("Kamera-appen"));
+}
