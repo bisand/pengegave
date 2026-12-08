@@ -259,6 +259,12 @@ async fn home(
             format!("<a href=\"{href}\"{current}>{label}</a>")
         })
         .collect();
+    // Settings belong to an account, which a first-time visitor doesn't have yet.
+    let settings = if dev.is_some() {
+        "<p class=\"konto\"><a href=\"/app/innstillinger\">Innstillinger</a></p>"
+    } else {
+        ""
+    };
     let tabs = if dev.is_some() {
         format!("<nav class=\"hyller\" aria-label=\"Gaver\">{tabs}</nav>")
     } else {
@@ -315,8 +321,7 @@ async fn home(
         "Pengegave",
         "<span class=\"merke\">Pengegave</span>",
         &format!(
-            "<h1>Gavene dine</h1>{tabs}{list}<a class=\"knapp\" href=\"/app/ny\">Lag en ny gave</a>{push}{account}\
-             <p class=\"konto\"><a href=\"/app/innstillinger\">Innstillinger</a></p>"
+            "<h1>Gavene dine</h1>{tabs}{list}<a class=\"knapp\" href=\"/app/ny\">Lag en ny gave</a>{push}{account}{settings}"
         ),
     ))
 }

@@ -1225,8 +1225,11 @@ async fn push_endpoint_must_be_a_push_service(db: PgPool) {
         .await;
         assert_eq!(st, StatusCode::NO_CONTENT, "{good}");
     }
+    // A first-time visitor has no account yet, so no settings link.
+    let (st, home) = page(&app, "/app", None).await;
+    assert_eq!(st, StatusCode::OK);
+    assert!(!home.contains("/app/innstillinger"));
     // An idle anonymous device with no gifts is purged after 30 days.
-    assert_eq!(page(&app, "/app", None).await.0, StatusCode::OK);
     let n = || async {
         sqlx::query_scalar::<_, i64>("SELECT COUNT(*) FROM device")
             .fetch_one(&db)
