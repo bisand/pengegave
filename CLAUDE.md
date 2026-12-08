@@ -26,7 +26,7 @@ cargo run                                    # http://localhost:3000, migrates a
 ./scripts/build-client.sh                    # after changing client/: rebuilds static/pkg (commit it)
 ```
 
-Env: `DATABASE_URL`, `BASE_URL` (put into QR codes), `LISTEN_ADDR`, `DB_MAX_CONNECTIONS`, `VAPID_KEY_FILE` (P-256 PEM; unset = pushes are only logged), `VAPID_SUBJECT`, `EMAIL_HASH_KEY` (≥32 chars, never rotate), `POSTBUD_URL` + `POSTBUD_KEY` (unset = login codes are only logged), `MAIL_FROM` (bare address).
+Env: `DATABASE_URL`, `BASE_URL` (put into QR codes), `LISTEN_ADDR`, `DB_MAX_CONNECTIONS`, `VAPID_KEY_FILE` (P-256 PEM; unset = pushes are only logged), `VAPID_SUBJECT`, `EMAIL_HASH_KEY` (≥32 chars, never rotate), `POSTBUD_URL` + `POSTBUD_KEY` (unset = login codes are only logged), `MAIL_FROM` (bare address), `APPLE_APP_ID` (`TEAMID.bundle.id`; unset = no AASA file, no Universal Links).
 
 ## Layout
 
@@ -37,6 +37,7 @@ Env: `DATABASE_URL`, `BASE_URL` (put into QR codes), `LISTEN_ADDR`, `DB_MAX_CONN
 - `static/` – `sw.js`, `boot.js`, icon, built `pkg/`; embedded into the binary
 - `src/notify.rs` – `Notifier` trait, `WebPushNotifier` (VAPID), `LogNotifier`
 - `src/login.rs` – email + eight-character code login, account merging; `src/mail.rs` – `Mailer` (postbud, log)
+- `native/` – Tauri 2 iOS shell around `/app` (own Cargo workspace): routing, in-app QR scan, Universal Links; see `native/README.md`
 - `deploy/` – Kustomize for the Hetzner cluster (CNPG Postgres, Deployment, Ingress); Flux applies it
 - `src/design.rs` – occasions, gift papers, card sizes; the printable card as SVG and PDF (svg2pdf, embedded Libertinus fonts)
 - `src/token.rs` – gift tokens, device secrets, hashing
@@ -46,5 +47,5 @@ Env: `DATABASE_URL`, `BASE_URL` (put into QR codes), `LISTEN_ADDR`, `DB_MAX_CONN
 ## Next up
 
 1. Real-device push test (Android Chrome; iPhone from the home screen) once deployed.
-2. Native iOS/Android shells (Tauri 2) around the same UI, with native push.
+2. Native shells: iOS in `native/` (see its README); still missing APNs push and Android.
 3. Check that plain `vipps://` opens Vipps from Chrome on Android (works on iPhone). Pre-filled number or amount is not possible: see "Overgangen til Vipps" in docs/ARCHITECTURE.md.

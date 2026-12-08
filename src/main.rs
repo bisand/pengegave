@@ -60,6 +60,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                 .build()?,
         });
     }
+    state.apple_app_id = std::env::var("APPLE_APP_ID").ok();
     let purge_db = state.db.clone();
     tokio::spawn(async move {
         let mut tick = tokio::time::interval(std::time::Duration::from_secs(60 * 60));

@@ -25,6 +25,8 @@ pub fn router(limit: &crate::Limit) -> Router<AppState> {
         .route("/fonts/{file}", get(font))
         .route("/motiv/{file}", get(motif))
         .route("/", get(|| async { Redirect::to("/app") }))
+        .route("/.well-known/apple-app-site-association", get(aasa))
+        .route("/app/skann", get(scan_help))
         .merge(
             Router::new()
                 .route("/g/{token}", get(gift_page))
@@ -35,6 +37,32 @@ pub fn router(limit: &crate::Limit) -> Router<AppState> {
 
 const CSP: &str = "default-src 'none'; style-src 'self'; media-src 'self'; img-src 'self'; font-src 'self'; \
                    form-action 'self'; frame-ancestors 'none'; base-uri 'none'";
+
+/// Universal Links: with the iOS app installed, gift links and the giver app open in it.
+async fn aasa(State(s): State<AppState>) -> Response {
+    let Some(id) = s.apple_app_id else {
+        return StatusCode::NOT_FOUND.into_response();
+    };
+    axum::Json(serde_json::json!({ "applinks": { "details": [{
+        "appIDs": [id],
+        "components": [{ "/": "/g/*" }, { "/": "/app" }, { "/": "/app/*" }],
+    }] } }))
+    .into_response()
+}
+
+/// The native app intercepts this link and opens the camera; a browser lands here.
+async fn scan_help() -> Response {
+    html(
+        StatusCode::OK,
+        &layout(
+            "Skann QR-kode",
+            "app",
+            "<header class=\"topp\"><a class=\"tilbake\" href=\"/app\">Gavene dine</a></header>\
+             <h1>Skann QR-koden</h1><p>Åpne Kamera-appen og pek den mot QR-koden på gaven, \
+             så åpnes gaven. Har du Pengegave-appen, skanner du rett i appen.</p>",
+        ),
+    )
+}
 
 async fn gift_page(State(s): State<AppState>, Path(tok): Path<String>) -> Response {
     match api::find_public(&s, &tok).await {
@@ -396,6 +424,7 @@ body.app{background:var(--papp);color:var(--blekk);
 
 .topp{display:flex;align-items:center;min-height:52px;margin:0 -4px 8px}
 .merke{font-weight:800;font-size:1.1rem}
+.skann{margin-left:auto;display:inline-flex;align-items:center;min-height:48px;padding:0 4px;font-weight:600;text-decoration:none}
 .tilbake{display:inline-flex;align-items:center;gap:6px;min-height:48px;padding:0 4px;font-weight:600;text-decoration:none}
 .tilbake::before{content:"";width:10px;height:10px;border:solid currentColor;border-width:0 0 2.5px 2.5px;transform:rotate(45deg);margin-right:2px}
 

@@ -49,6 +49,8 @@ spec:
               valueFrom: { secretKeyRef: { name: login, key: postbud-key } }
             - { name: POSTBUD_URL, value: "http://postbud:30080" }
             - { name: MAIL_FROM, value: no-reply@pengegave.eu }
+            # iOS Universal Links: serves /.well-known/apple-app-site-association (native/README.md).
+            - { name: APPLE_APP_ID, value: 5SX2347529.eu.pengegave.ios }
           volumeMounts:
             - { name: vapid, mountPath: /vapid, readOnly: true }
           readinessProbe:

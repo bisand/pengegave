@@ -3,3 +3,5 @@
 .env
 *.pem
 *.private
+/native/target
+/native/gen/schemas

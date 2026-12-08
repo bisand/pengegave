@@ -47,6 +47,8 @@ pub struct AppState {
     /// HMAC key for `account.email_hash`. Must stay the same forever and on every
     /// replica: a new key makes every address look new.
     pub email_key: std::sync::Arc<[u8]>,
+    /// "TEAMID.bundle.id" of the iOS app, for Universal Links. None = no AASA file.
+    pub apple_app_id: Option<String>,
 }
 
 impl AppState {
@@ -59,6 +61,7 @@ impl AppState {
             base_url: base_url.into(),
             mailer: std::sync::Arc::new(LogMailer),
             email_key: std::sync::Arc::from(&b"dev-only-email-key"[..]),
+            apple_app_id: None,
         }
     }
 
