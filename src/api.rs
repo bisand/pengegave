@@ -33,26 +33,31 @@ const MAX_LABEL: usize = 60;
 const MAX_MESSAGE: usize = 500;
 const MAX_NOK: i64 = 100_000;
 
-pub fn router(limit: &crate::Limit) -> Router<AppState> {
+pub fn router(limit: &crate::Limit, login: &crate::Limit) -> Router<AppState> {
     Router::new()
         .route("/healthz", get(|| async { "ok" }))
-        .route("/api/devices", post(create_device))
-        .route("/api/devices/me/push", put(set_push))
         .route("/api/push/key", get(push_key))
-        .route("/api/login", post(login_start))
-        .route("/api/login/verify", post(login_verify))
         .route("/api/logout", post(logout))
-        .route("/api/gifts", post(create_gift).get(list_gifts))
         .route("/api/gifts/{id}", get(get_gift).delete(cancel_gift))
         .route("/api/gifts/{id}/qr.svg", get(gift_qr))
         .route("/api/gifts/{id}/sent", post(mark_sent))
         .merge(
             Router::new()
+                // Anything that creates rows or sends mail.
+                .route("/api/devices", post(create_device))
+                .route("/api/devices/me/push", put(set_push))
+                .route("/api/login/verify", post(login_verify))
+                .route("/api/gifts", post(create_gift).get(list_gifts))
                 .route("/api/join/{join_token}", get(join_preview).post(join))
                 .route("/api/g/{token}", get(public_gift))
                 .route("/api/g/{token}/open", post(open_gift))
                 .route("/api/g/{token}/events", get(gift_events))
                 .route_layer(limit.clone()),
+        )
+        .merge(
+            Router::new()
+                .route("/api/login", post(login_start))
+                .route_layer(login.clone()),
         )
 }
 
@@ -207,8 +212,8 @@ async fn set_push(
     dev: Device,
     Json(sub): Json<PushSubscription>,
 ) -> ApiResult<StatusCode> {
-    if !sub.endpoint.starts_with("https://") {
-        return Err(ApiError::BadRequest("endpoint must be https"));
+    if !push_service(&sub.endpoint) || sub.keys.p256dh.len() > 200 || sub.keys.auth.len() > 100 {
+        return Err(ApiError::BadRequest("not a push subscription"));
     }
     sqlx::query(
         "UPDATE device SET push_endpoint = $1, push_p256dh = $2, push_auth = $3 WHERE id = $4",
@@ -220,6 +225,27 @@ async fn set_push(
     .execute(&s.db)
     .await?;
     Ok(StatusCode::NO_CONTENT)
+}
+
+/// Only the browsers' push services: the server POSTs to this URL, so anything else
+/// would let a client aim it at internal addresses.
+fn push_service(endpoint: &str) -> bool {
+    const HOSTS: [&str; 4] = [
+        "fcm.googleapis.com",
+        ".push.apple.com",
+        ".push.services.mozilla.com",
+        ".notify.windows.com",
+    ];
+    let Ok(url) = reqwest::Url::parse(endpoint) else {
+        return false;
+    };
+    let host = url.host_str().unwrap_or("");
+    endpoint.len() <= 1024
+        && url.scheme() == "https"
+        && url.port().is_none()
+        && HOSTS
+            .iter()
+            .any(|h| host == h.trim_start_matches('.') || (h.starts_with('.') && host.ends_with(h)))
 }
 
 /// The VAPID public key (base64url) the client passes to `pushManager.subscribe`.

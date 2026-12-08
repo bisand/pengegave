@@ -30,10 +30,9 @@ const HEAD: &str = "<link rel=\"manifest\" href=\"/manifest.webmanifest\">\
                     <link rel=\"icon\" href=\"/ikon.svg\">\
                     <script type=\"module\" src=\"/boot.js\"></script>";
 
-pub fn router(limit: &crate::Limit) -> Router<AppState> {
+pub fn router(limit: &crate::Limit, login: &crate::Limit) -> Router<AppState> {
     Router::new()
         .route("/app", get(home))
-        .route("/app/ny", get(new_form).post(create))
         .route("/app/gave/{id}", get(gift))
         .route("/app/gave/{id}/sendt", axum::routing::post(sent))
         .route("/app/gave/{id}/avbryt", axum::routing::post(cancel))
@@ -41,10 +40,6 @@ pub fn router(limit: &crate::Limit) -> Router<AppState> {
         .route("/app/gave/{id}/slett", axum::routing::post(delete))
         .route("/app/innstillinger", get(settings).post(save_settings))
         .route("/app/gave/{id}/kort", get(card).post(card_design))
-        .route("/app/gave/{id}/kort.pdf", get(card_pdf))
-        .route("/app/gave/{id}/kort/send", axum::routing::post(card_mail))
-        .route("/app/logg-inn", get(login_form).post(login_start))
-        .route("/app/logg-inn/kode", axum::routing::post(login_code))
         .route("/app/logg-ut", axum::routing::post(logout))
         .route("/sw.js", get(|| asset("text/javascript", "no-cache", SW)))
         .route(
@@ -69,8 +64,19 @@ pub fn router(limit: &crate::Limit) -> Router<AppState> {
         )
         .merge(
             Router::new()
+                // Anything that creates devices, sends mail or renders a PDF.
+                .route("/app/ny", get(new_form).post(create))
+                .route("/app/gave/{id}/kort.pdf", get(card_pdf))
+                .route("/app/gave/{id}/kort/send", axum::routing::post(card_mail))
+                .route("/app/logg-inn", get(login_form))
+                .route("/app/logg-inn/kode", axum::routing::post(login_code))
                 .route("/app/join/{jt}", get(join_form).post(join))
                 .route_layer(limit.clone()),
+        )
+        .merge(
+            Router::new()
+                .route("/app/logg-inn", axum::routing::post(login_start))
+                .route_layer(login.clone()),
         )
 }
 
@@ -976,10 +982,10 @@ fn email_form(email: &str, error: &str) -> String {
 
 fn code_form(error: &str) -> String {
     format!(
-        "<h1>Skriv inn koden</h1><p>Vi har sendt en kode på seks sifre. Den gjelder i 15 minutter.</p>{error}\
+        "<h1>Skriv inn koden</h1><p>Vi har sendt deg en kode på åtte tegn, som ABCD-1234. Den gjelder i 15 minutter.</p>{error}\
          <form class=\"skjema\" method=\"post\" action=\"/app/logg-inn/kode\">\
-         <label>Kode<input name=\"code\" inputmode=\"numeric\" autocomplete=\"one-time-code\" \
-         pattern=\"[0-9]{{6}}\" maxlength=\"6\" required></label>\
+         <label>Kode<input name=\"code\" autocomplete=\"one-time-code\" autocapitalize=\"characters\" \
+         autocorrect=\"off\" spellcheck=\"false\" maxlength=\"12\" required></label>\
          <button class=\"knapp\">Logg inn</button></form>\
          <p class=\"hint\"><a href=\"/app/logg-inn\">Fikk du ingen e-post? Prøv igjen.</a></p>"
     )

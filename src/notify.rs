@@ -65,6 +65,8 @@ impl WebPushNotifier {
             db,
             http: reqwest::Client::builder()
                 .timeout(std::time::Duration::from_secs(10))
+                // A push service never redirects; following one could reach internal hosts.
+                .redirect(reqwest::redirect::Policy::none())
                 .build()
                 .map_err(|_| WebPushError::Unspecified)?,
         })

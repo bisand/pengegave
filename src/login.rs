@@ -1,4 +1,4 @@
-//! Email login with a six-digit code. The address is used only to send the code;
+//! Email login with an eight-character code. The address is used only to send the code;
 //! the database keeps an HMAC of it (`account.email_hash`), which finds the account
 //! but can't be turned back into an address or mailed.
 
@@ -15,10 +15,34 @@ use crate::{
 
 const CODE_TTL: i64 = 15 * 60;
 const MAX_ATTEMPTS: i32 = 5;
-/// One code per device per minute, and at most five per address per hour, so a
-/// stranger can't flood someone's inbox.
+/// One code per device per minute; requests per IP are limited in the router.
+/// There is deliberately no limit per address: anything that blocks an address after
+/// too many tries or requests lets a stranger lock its owner out. Instead each code is
+/// strong enough that guessing is hopeless: 32^8 ≈ 10^12 codes and 5 tries each.
 const RESEND_AFTER: i64 = 60;
-const PER_EMAIL_PER_HOUR: i64 = 5;
+/// Crockford base32: no I, L, O or U, so a code survives being read aloud or retyped.
+const ALPHABET: &[u8; 32] = b"0123456789ABCDEFGHJKMNPQRSTVWXYZ";
+
+/// A fresh code, shown as "ABCD-EFGH".
+fn new_code() -> String {
+    let c: String = (0..8)
+        .map(|_| ALPHABET[(OsRng.next_u32() % 32) as usize] as char) // 32 divides 2^32: unbiased
+        .collect();
+    format!("{}-{}", &c[..4], &c[4..])
+}
+
+/// What the user typed, in the form the code was hashed in: case, spaces and dashes
+/// ignored, and the letters people mistake for digits read as those digits.
+fn normalize_code(code: &str) -> String {
+    code.chars()
+        .filter(char::is_ascii_alphanumeric)
+        .map(|c| match c.to_ascii_uppercase() {
+            'O' => '0',
+            'I' | 'L' => '1',
+            c => c,
+        })
+        .collect()
+}
 
 /// Lowercased and trimmed, or `None` if it can't be an address.
 pub fn normalize(email: &str) -> Option<String> {
@@ -63,21 +87,17 @@ pub async fn start(s: &AppState, dev: &Device, email: &str) -> ApiResult<()> {
     let email = normalize(email).ok_or(ApiError::BadRequest("invalid email"))?;
     let hash = email_hash(&s.email_key, &email);
     let t = now();
-    let (recent, mine): (i64, bool) = sqlx::query_as(
-        "SELECT COUNT(*) FILTER (WHERE email_hash = $1 AND created_at > $2), \
-         COALESCE(BOOL_OR(device_id = $3 AND created_at > $4), false) \
-         FROM login_code WHERE email_hash = $1 OR device_id = $3",
+    let mine: bool = sqlx::query_scalar(
+        "SELECT EXISTS (SELECT 1 FROM login_code WHERE device_id = $1 AND created_at > $2)",
     )
-    .bind(&hash)
-    .bind(t - 3600)
     .bind(&dev.id)
     .bind(t - RESEND_AFTER)
     .fetch_one(&s.db)
     .await?;
-    if mine || recent >= PER_EMAIL_PER_HOUR {
+    if mine {
         return Err(ApiError::TooMany("wait before asking for another code"));
     }
-    let code = format!("{:06}", OsRng.next_u32() % 1_000_000);
+    let code = new_code();
     sqlx::query(
         "INSERT INTO login_code (device_id, email_hash, code_hash, attempts, created_at, expires_at) \
          VALUES ($1, $2, $3, 0, $4, $5) \
@@ -86,7 +106,7 @@ pub async fn start(s: &AppState, dev: &Device, email: &str) -> ApiResult<()> {
     )
     .bind(&dev.id)
     .bind(&hash)
-    .bind(code_hash(&dev.id, &code))
+    .bind(code_hash(&dev.id, &normalize_code(&code)))
     .bind(t)
     .bind(t + CODE_TTL)
     .execute(&s.db)
@@ -116,7 +136,7 @@ pub async fn verify(s: &AppState, dev: &Device, code: &str) -> ApiResult<()> {
             .await?;
         return Err(ApiError::BadRequest("code expired"));
     }
-    let given = code_hash(&dev.id, code.trim());
+    let given = code_hash(&dev.id, &normalize_code(code));
     if !crate::api::constant_eq(given.as_bytes(), expected.as_bytes()) {
         return Err(ApiError::BadRequest("wrong code"));
     }
@@ -199,6 +219,14 @@ async fn move_device(
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn codes_are_eight_crockford_characters_and_forgiving_to_type() {
+        let code = super::new_code();
+        assert_eq!(code.len(), 9);
+        assert_eq!(super::normalize_code(&code).len(), 8);
+        assert_eq!(super::normalize_code(" abcd-ef01 "), "ABCDEF01");
+        assert_eq!(super::normalize_code("OIL0-0000"), "01100000");
+    }
     use super::*;
 
     #[test]

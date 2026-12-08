@@ -97,11 +97,20 @@ pub type Limit = GovernorLayer<SmartIpKeyExtractor, NoOpMiddleware, axum::body::
 /// shortcut: the count is per replica (2 replicas double it); move to Postgres
 /// or Redis only if abuse shows up.
 fn limit() -> Limit {
+    governor(std::time::Duration::from_secs(1), 60)
+}
+
+/// Asking for a login code mails someone: ten, then one every six seconds per IP.
+fn login_limit() -> Limit {
+    governor(std::time::Duration::from_secs(6), 10)
+}
+
+fn governor(period: std::time::Duration, burst: u32) -> Limit {
     let config = GovernorConfigBuilder::default()
         // Behind Traefik, which drops client-sent X-Forwarded-For/X-Real-Ip and sets its own.
         .key_extractor(SmartIpKeyExtractor)
-        .per_second(1)
-        .burst_size(60)
+        .period(period)
+        .burst_size(burst)
         .finish()
         .expect("valid rate limit");
     let limiter = config.limiter().clone();
@@ -116,10 +125,10 @@ fn limit() -> Limit {
 }
 
 pub fn app(state: AppState) -> Router {
-    let limit = limit();
-    api::router(&limit)
+    let (limit, login) = (limit(), login_limit());
+    api::router(&limit, &login)
         .merge(page::router(&limit))
-        .merge(app::router(&limit))
+        .merge(app::router(&limit, &login))
         .with_state(state)
         .layer(axum::middleware::map_response(security_headers))
 }
@@ -173,6 +182,23 @@ pub async fn purge(db: &PgPool, now: i64) -> Result<u64, sqlx::Error> {
         .bind(now)
         .execute(db)
         .await?;
+    // Anonymous accounts that never made or joined a gift in 30 days: nothing to keep.
+    let idle = "SELECT a.id FROM account a WHERE a.email_hash IS NULL AND a.created_at < $1 \
+        AND NOT EXISTS (SELECT 1 FROM gift g WHERE g.account_id = a.id) \
+        AND NOT EXISTS (SELECT 1 FROM contribution c WHERE c.account_id = a.id)";
+    let mut tx = db.begin().await?;
+    sqlx::query(&format!("DELETE FROM device WHERE account_id IN ({idle})"))
+        .bind(now - 30 * 24 * 3600)
+        .execute(&mut *tx)
+        .await?;
+    sqlx::query(&format!(
+        "DELETE FROM account WHERE id IN ({idle}) \
+         AND NOT EXISTS (SELECT 1 FROM device d WHERE d.account_id = account.id)"
+    ))
+    .bind(now - 30 * 24 * 3600)
+    .execute(&mut *tx)
+    .await?;
+    tx.commit().await?;
     Ok(gifts)
 }
 

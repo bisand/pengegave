@@ -36,7 +36,7 @@ Env: `DATABASE_URL`, `BASE_URL` (put into QR codes), `LISTEN_ADDR`, `DB_MAX_CONN
 - `client/` – Rust/WASM: registers `sw.js`, the "Slå på varsler" button, push subscription
 - `static/` – `sw.js`, `boot.js`, icon, built `pkg/`; embedded into the binary
 - `src/notify.rs` – `Notifier` trait, `WebPushNotifier` (VAPID), `LogNotifier`
-- `src/login.rs` – email + six-digit code login, account merging; `src/mail.rs` – `Mailer` (postbud, log)
+- `src/login.rs` – email + eight-character code login, account merging; `src/mail.rs` – `Mailer` (postbud, log)
 - `deploy/` – Kustomize for the Hetzner cluster (CNPG Postgres, Deployment, Ingress); Flux applies it
 - `src/design.rs` – occasions, gift papers, card sizes; the printable card as SVG and PDF (svg2pdf, embedded Libertinus fonts)
 - `src/token.rs` – gift tokens, device secrets, hashing
