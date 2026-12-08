@@ -7,7 +7,7 @@ use std::{f32::consts::TAU, fmt::Write, sync::LazyLock};
 use axum::{
     Router,
     extract::{Path, State},
-    http::{StatusCode, header},
+    http::{HeaderMap, StatusCode, header},
     response::{Html, IntoResponse, Redirect, Response},
     routing::{get, post},
 };
@@ -64,18 +64,38 @@ async fn scan_help() -> Response {
     )
 }
 
-async fn gift_page(State(s): State<AppState>, Path(tok): Path<String>) -> Response {
-    match api::find_public(&s, &tok).await {
-        Ok(g) => html(StatusCode::OK, &render(&tok, &g)),
+async fn gift_page(
+    State(s): State<AppState>,
+    headers: HeaderMap,
+    Path(tok): Path<String>,
+) -> Response {
+    let seen = async {
+        let g = api::find_public(&s, &tok).await?;
+        let dev = api::authenticate(&s, &headers).await?;
+        let ok = api::may_see(&s, &g, dev.as_ref()).await?;
+        Ok::<_, ApiError>((g, ok, dev.is_some_and(|d| d.signed_in)))
+    };
+    match seen.await {
+        Ok((g, true, signed_in)) => html(StatusCode::OK, &render(&tok, &g, signed_in)),
+        Ok((_, false, _)) => html(StatusCode::CONFLICT, &taken()),
         Err(ApiError::NotFound) => html(StatusCode::NOT_FOUND, &not_found()),
         Err(e) => e.into_response(),
     }
 }
 
 /// Post/redirect/get, so a reload never re-posts. Opening twice is harmless anyway.
-async fn open_page(State(s): State<AppState>, Path(tok): Path<String>) -> Response {
-    match api::open(&s, &tok).await {
-        Ok(_) | Err(ApiError::Locked(_)) => Redirect::to(&format!("/g/{tok}")).into_response(),
+/// The opener's device (a new one for a first-time visitor) gets the gift under Mottatt.
+async fn open_page(
+    State(s): State<AppState>,
+    headers: HeaderMap,
+    Path(tok): Path<String>,
+) -> Response {
+    let (dev, cookie) = match crate::app::ensure_device(&s, &headers).await {
+        Ok(d) => d,
+        Err(e) => return e.into_response(),
+    };
+    match api::open(&s, &tok, Some(&dev.account_id)).await {
+        Ok(_) | Err(ApiError::Locked(_)) => crate::app::redirect(&format!("/g/{tok}"), cookie),
         Err(ApiError::NotFound) => html(StatusCode::NOT_FOUND, &not_found()),
         Err(e) => e.into_response(),
     }
@@ -120,7 +140,12 @@ const ICON_LINKS: &str = "<link rel=\"icon\" href=\"/ikon.svg?v=2\" type=\"image
 const BOX: &str =
     "<span class=\"eske\"><span class=\"lokk\"><span class=\"sloyfe\"></span></span></span>";
 
-fn render(tok: &str, g: &PublicGift) -> String {
+/// Without a login a received gift lives only in this browser's cookie.
+pub(crate) const KEEP_IT: &str = "<p class=\"behold\"><a href=\"/app/logg-inn\">Logg inn</a> for å ta vare på \
+     gaven. Uten innlogging finnes den bare i denne nettleseren og forsvinner hvis du sletter \
+     nettleserdata eller bytter telefon.</p>";
+
+fn render(tok: &str, g: &PublicGift, signed_in: bool) -> String {
     let to = esc(&g.recipient_label);
     let class = format!("tema-{} papir-{}", esc(&g.theme), esc(&g.wrapping));
     // The same motif as on the printed card, so the card and the unwrapping match.
@@ -128,6 +153,8 @@ fn render(tok: &str, g: &PublicGift) -> String {
         "<img class=\"motiv\" src=\"/motiv/{}.svg\" alt=\"\" width=\"80\" height=\"80\">",
         esc(&g.theme)
     );
+    // The native app has no browser chrome: without these links an opened gift is a dead end.
+    let back = "<header class=\"topp\"><a class=\"tilbake\" href=\"/app\">Gavene dine</a></header>";
     let main = if g.status == "created" {
         if g.locked_until().is_some() {
             format!(
@@ -164,11 +191,29 @@ fn render(tok: &str, g: &PublicGift) -> String {
              <span class=\"gave\">{BOX}</span><span class=\"konfetti\">{confetti}</span></div>\
              <section class=\"kort\">{motif}<h1>Til {to}</h1>\
              <p class=\"belop\">{amount}</p>{from}{message}{sent}</section>\
+             <a class=\"ferdig\" href=\"/app?vis=mottatt\">Ferdig</a>{keep}\
              <audio src=\"/lyd/apne.wav\" autoplay></audio>",
             amount = kroner(g.amount_nok),
+            keep = if signed_in { "" } else { KEEP_IT },
         )
     };
-    layout(&format!("En gave til {to}"), &class, &main)
+    layout(
+        &format!("En gave til {to}"),
+        &class,
+        &format!("{back}{main}"),
+    )
+}
+
+/// Someone else opened this gift: it is theirs now, and its contents stay with them.
+fn taken() -> String {
+    layout(
+        "Gaven er allerede åpnet",
+        "tema-annet papir-klassisk",
+        "<header class=\"topp\"><a class=\"tilbake\" href=\"/app\">Gavene dine</a></header>\
+         <h1>Gaven er allerede åpnet</h1><p class=\"hint\">Bare den som åpnet gaven, kan se den. \
+         Åpnet du den selv i en annen nettleser eller på en annen telefon? Logg inn med samme \
+         e-post begge steder, så finner du den under Mottatt.</p>",
+    )
 }
 
 fn not_found() -> String {
@@ -195,7 +240,7 @@ pub(crate) fn esc(s: &str) -> String {
 }
 
 /// "Mormor", "Mormor og Ola", "Mormor, Ola og Kari".
-fn names(n: &[String]) -> String {
+pub(crate) fn names(n: &[String]) -> String {
     match n {
         [] => String::new(),
         [one] => one.clone(),
@@ -412,6 +457,11 @@ h1{font:600 2rem/1.15 "Fraunces 72pt Soft",Georgia,serif;margin:.2em 0 .4em}
 .fra{font-size:1.15rem;margin:.2em 0 .8em}
 blockquote{margin:0;padding:12px 16px;border-radius:12px;background:#f4f1ec;font-style:italic;white-space:pre-line}
 .sendt{margin:1em 0 0;font-weight:600}
+.behold{max-width:340px;margin:18px auto 0;font-size:.95rem;opacity:.9;animation:opp .8s ease-out 2.8s both}
+.behold a{color:inherit;font-weight:600}
+.app .behold{animation:none;max-width:none;margin:0 0 12px}
+.ferdig{display:inline-block;margin-top:22px;padding:12px 32px;border-radius:14px;background:#fffdf8;color:#222;
+ font-weight:600;text-decoration:none;box-shadow:0 10px 24px rgba(0,0,0,.2);animation:opp .8s ease-out 2.6s both}
 
 /* giver app: docs/DESIGN.md */
 /* A violet present on a neutral page: white gift tags, plum ink, violet ribbon, tangerine for
@@ -444,7 +494,7 @@ body.app{background:var(--papp);color:var(--blekk);
 .sloyfe-hode{filter:drop-shadow(0 2px 2px rgb(0 0 0/.25))}
 .pakkehode .lapp-kort{z-index:3;max-width:82%}
 .pakkehode h1{margin:0;white-space:nowrap}
-.tilbake{display:inline-flex;align-items:center;gap:6px;min-height:48px;padding:0 4px;font-weight:600;text-decoration:none}
+.tilbake{display:inline-flex;align-items:center;gap:6px;min-height:48px;padding:0 4px;font-weight:600;text-decoration:none;color:inherit}
 .tilbake::before{content:"";width:10px;height:10px;border:solid currentColor;border-width:0 0 2.5px 2.5px;transform:rotate(45deg);margin-right:2px}
 
 .knapp{display:block;width:100%;min-height:52px;margin:10px 0;padding:14px 18px;border:0;border-radius:14px;

@@ -162,6 +162,7 @@ pub async fn verify(s: &AppState, dev: &Device, code: &str) -> ApiResult<()> {
             // has in the same gift stays behind rather than being double-counted.
             for sql in [
                 "UPDATE gift SET account_id = $1 WHERE account_id = $2",
+                "UPDATE gift SET recipient_account_id = $1 WHERE recipient_account_id = $2",
                 "UPDATE contribution SET account_id = $1 WHERE account_id = $2 \
                  AND gift_id NOT IN (SELECT gift_id FROM contribution WHERE account_id = $1)",
                 "UPDATE device SET account_id = $1 WHERE account_id = $2",

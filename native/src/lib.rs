@@ -196,6 +196,8 @@ mod scroll {
         // wry draws a transparent page over systemBackground (black in dark mode); opaque,
         // WebKit fills the overscroll area with the page's own colour.
         let _: () = unsafe { msg_send![&webview, setOpaque: true] };
+        // Swipe from the left edge goes back, as in Safari: out of a gift opened from the scanner.
+        let _: () = unsafe { msg_send![&webview, setAllowsBackForwardNavigationGestures: true] };
         let scroll = scroll_view(&webview);
         scroll.setBounces(true);
         scroll.setAlwaysBounceVertical(true);

@@ -421,18 +421,27 @@ async fn recipient_page_opens_with_a_form_post(db: PgPool) {
         "content hidden before opening"
     );
 
-    let post = Request::post(format!("/g/{tok}/open"))
-        .body(Body::empty())
-        .unwrap();
-    let (st, _) = send(&app, post).await;
+    let (st, _, opener) = form(&app, &format!("/g/{tok}/open"), None, "").await;
     assert_eq!(st, StatusCode::SEE_OTHER);
     assert_eq!(rec.0.lock().unwrap().len(), 1);
+    let opener = opener.unwrap().split(';').next().unwrap().to_string();
 
-    let (_, body) = send(&app, get(format!("/g/{tok}"))).await;
+    // The opener sees it again and again; the link alone shows nothing more.
+    for _ in 0..2 {
+        let (_, page) = self::page(&app, &format!("/g/{tok}"), Some(&opener)).await;
+        assert!(page.contains("class=\"scene apnet\""));
+        assert!(page.contains("Gratulerer!"));
+        assert!(page.contains("1\u{202f}500\u{a0}kr"));
+    }
+    let (st, body) = send(&app, get(format!("/g/{tok}"))).await;
     let page = String::from_utf8(body).unwrap();
-    assert!(page.contains("class=\"scene apnet\""));
-    assert!(page.contains("Gratulerer!"));
-    assert!(page.contains("1\u{202f}500\u{a0}kr"));
+    assert_eq!(st, StatusCode::CONFLICT);
+    assert!(page.contains("allerede åpnet") && !page.contains("Gratulerer"));
+    let (st, _) = call(&app, "GET", &format!("/api/g/{tok}"), None, None).await;
+    assert_eq!(st, StatusCode::CONFLICT);
+    // The giver may still look.
+    let (st, _) = call(&app, "GET", &format!("/api/g/{tok}"), Some(&bearer), None).await;
+    assert_eq!(st, StatusCode::OK);
 
     let (st, _) = send(&app, get("/g/nope".into())).await;
     assert_eq!(st, StatusCode::NOT_FOUND);
@@ -1376,5 +1385,58 @@ async fn every_page_links_the_current_icons(db: PgPool) {
         let (_, body) = page(&app, uri, None).await;
         assert!(body.contains("/ikon.svg?v=2"), "{uri}");
         assert!(body.contains("rel=\"apple-touch-icon\""), "{uri}");
+    }
+}
+
+#[sqlx::test]
+async fn opened_gifts_are_received_by_the_opener(db: PgPool) {
+    let (app, _) = setup(db);
+    let body = "recipient_label=Kari&from_label=Ola&amount_nok=250&theme=jul&wrapping=kraft";
+    let (_, loc, set_cookie) = form(&app, "/app/ny", None, body).await;
+    let giver = set_cookie.unwrap().split(';').next().unwrap().to_string();
+    let id = loc.strip_prefix("/app/gave/").unwrap();
+    let req = Request::get(format!("/api/gifts/{id}"))
+        .header(header::COOKIE, &giver)
+        .body(Body::empty())
+        .unwrap();
+    let tok = serde_json::from_slice::<Value>(&send(&app, req).await.1).unwrap()["token"]
+        .as_str()
+        .unwrap()
+        .to_string();
+
+    // A first-time visitor who opens the gift gets a device, and the gift is theirs.
+    let (st, location, set_cookie) = form(&app, &format!("/g/{tok}/open"), None, "").await;
+    assert_eq!(
+        (st, location.as_str()),
+        (StatusCode::SEE_OTHER, &*format!("/g/{tok}"))
+    );
+    let kari = set_cookie
+        .expect("recipient device")
+        .split(';')
+        .next()
+        .unwrap()
+        .to_string();
+    let (_, mine) = page(&app, "/app?vis=mottatt", Some(&kari)).await;
+    assert!(mine.contains(&format!("href=\"/g/{tok}\"")), "{mine}");
+    assert!(mine.contains("Fra Ola") && mine.contains("250\u{a0}kr"));
+
+    // A way out of the gift page, back to the app.
+    let (_, gift_page) = page(&app, &format!("/g/{tok}"), Some(&kari)).await;
+    assert!(gift_page.contains("href=\"/app\"") && gift_page.contains(">Ferdig</a>"));
+    // Not signed in: told to log in, or the gift lives only in this browser.
+    assert!(
+        gift_page.contains("href=\"/app/logg-inn\"")
+            && mine.contains("href=\"/app/logg-inn\">Logg inn</a> for å ta vare")
+    );
+
+    // Opening again, by anyone, doesn't move it; the giver never gets it as received.
+    let (_, _, other) = form(&app, &format!("/g/{tok}/open"), None, "").await;
+    let other = other.unwrap().split(';').next().unwrap().to_string();
+    for who in [&other, &giver] {
+        let (_, list) = page(&app, "/app?vis=mottatt", Some(who)).await;
+        assert!(
+            !list.contains(&tok) && list.contains("Gaver du åpner"),
+            "{list}"
+        );
     }
 }
