@@ -938,7 +938,7 @@ async fn apple_app_site_association(db: PgPool) {
     let (st, _) = page(&app(state.clone()), path, None).await;
     assert_eq!(st, StatusCode::NOT_FOUND);
 
-    state.apple_app_id = Some("TEAM123456.eu.pengegave.app".into());
+    state.apple_app_id = Some("TEAM123456.eu.pengegave.ios".into());
     let res = app(state)
         .oneshot(Request::get(path).body(Body::empty()).unwrap())
         .await
@@ -948,7 +948,7 @@ async fn apple_app_site_association(db: PgPool) {
     let body = res.into_body().collect().await.unwrap().to_bytes();
     let v: Value = serde_json::from_slice(&body).unwrap();
     let d = &v["applinks"]["details"][0];
-    assert_eq!(d["appIDs"][0], "TEAM123456.eu.pengegave.app");
+    assert_eq!(d["appIDs"][0], "TEAM123456.eu.pengegave.ios");
     assert_eq!(d["components"][0]["/"], "/g/*");
 }
 

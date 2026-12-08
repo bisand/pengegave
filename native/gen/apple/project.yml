@@ -1,6 +1,6 @@
 name: pengegave-app
 options:
-  bundleIdPrefix: eu.pengegave.app
+  bundleIdPrefix: eu.pengegave.ios
   deploymentTarget:
     iOS: 16.0
 fileGroups: [../../src]
@@ -11,7 +11,7 @@ settingGroups:
   app:
     base:
       PRODUCT_NAME: Pengegave
-      PRODUCT_BUNDLE_IDENTIFIER: eu.pengegave.app
+      PRODUCT_BUNDLE_IDENTIFIER: eu.pengegave.ios
 targetTemplates:
   app:
     type: application

@@ -9,6 +9,8 @@ A Tauri 2 shell around the giver app at https://pengegave.eu/app. No JavaScript 
   opens; any other code shows `dist/ikke-gave.html`. Browsers get a help page instead.
 - **Universal Links**: with the app installed, `https://pengegave.eu/g/*` and `/app/*` open in
   the app (deep-link plugin, configured in `tauri.conf.json`).
+- **Native scrolling**: bounce and pull-to-refresh (`UIRefreshControl`) on the WKWebView, set up
+  from Rust with objc2; wry turns bounce off by default.
 - `dist/` holds the bundled pages: the transparent scan overlay and two error pages.
 
 ## Before the first build
@@ -30,9 +32,9 @@ everything else to `/usr/bin/xcrun`. The app targets iOS 16, so it runs on the o
 | What | Where |
 | --- | --- |
 | Apple Team ID (10 characters, developer.apple.com → Membership) | `"bundle": { "iOS": { "developmentTeam": "XXXXXXXXXX" } }` in `tauri.conf.json`, or `APPLE_DEVELOPMENT_TEAM` when building |
-| Bundle id | `identifier` in `tauri.conf.json`, now `eu.pengegave.app`. Register it at developer.apple.com with the **Associated Domains** capability |
+| Bundle id | `identifier` in `tauri.conf.json`, now `eu.pengegave.ios`. Register it at developer.apple.com with the **Associated Domains** capability |
 | Signing | Xcode → Settings → Accounts: sign in with the team. Automatic signing is enough for device testing |
-| AASA on the server | `APPLE_APP_ID=<TeamID>.eu.pengegave.app` in the server's env (deploy). Unset, `/.well-known/apple-app-site-association` answers 404 and Universal Links stay off |
+| AASA on the server | `APPLE_APP_ID=<TeamID>.eu.pengegave.ios` in the server's env (deploy). Unset, `/.well-known/apple-app-site-association` answers 404 and Universal Links stay off |
 
 Apple's CDN caches the AASA file; after deploying, check
 `https://app-site-association.cdn-apple.com/a/v1/pengegave.eu`. During development you can put

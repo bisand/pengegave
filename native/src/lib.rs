@@ -157,6 +157,83 @@ fn stop_scan(app: &AppHandle) {
     }
 }
 
+/// wry turns bounce off; put back iOS scrolling: bounce and pull-to-refresh.
+#[cfg(target_os = "ios")]
+mod scroll {
+    use std::ffi::c_void;
+
+    use objc2::{
+        DefinedClass, MainThreadMarker, MainThreadOnly, define_class, msg_send, rc::Retained,
+        runtime::AnyObject, sel,
+    };
+    use objc2_foundation::NSObject;
+    use objc2_ui_kit::{UIControlEvents, UIRefreshControl, UIScrollView};
+
+    define_class!(
+        /// Target of the refresh control; holds the WKWebView it reloads.
+        #[unsafe(super(NSObject))]
+        #[thread_kind = MainThreadOnly]
+        #[name = "PengegaveRefresh"]
+        #[ivars = Retained<AnyObject>]
+        struct Refresh;
+
+        impl Refresh {
+            #[unsafe(method(refresh:))]
+            fn refresh(&self, _sender: &AnyObject) {
+                let _: *mut AnyObject = unsafe { msg_send![&**self.ivars(), reload] };
+            }
+        }
+    );
+
+    fn scroll_view(webview: &AnyObject) -> Retained<UIScrollView> {
+        unsafe { msg_send![webview, scrollView] }
+    }
+
+    /// `webview` is the WKWebView from `PlatformWebview::inner`; runs on the main thread.
+    pub fn install(webview: *mut c_void) {
+        let mtm = MainThreadMarker::new().expect("main thread");
+        let webview = unsafe { Retained::retain(webview.cast::<AnyObject>()) }.expect("webview");
+        // wry draws a transparent page over systemBackground (black in dark mode); opaque,
+        // WebKit fills the overscroll area with the page's own colour.
+        let _: () = unsafe { msg_send![&webview, setOpaque: true] };
+        let scroll = scroll_view(&webview);
+        scroll.setBounces(true);
+        scroll.setAlwaysBounceVertical(true);
+        let control = UIRefreshControl::new(mtm);
+        let target = Refresh::alloc(mtm).set_ivars(webview);
+        let target: Retained<Refresh> = unsafe { msg_send![super(target), init] };
+        unsafe {
+            control.addTarget_action_forControlEvents(
+                Some(&target),
+                sel!(refresh:),
+                UIControlEvents::ValueChanged,
+            )
+        };
+        scroll.setRefreshControl(Some(&control));
+        // WebKit's content view would paint over the spinner.
+        let layer: *mut AnyObject = unsafe { msg_send![&control, layer] };
+        let _: () = unsafe { msg_send![layer, setZPosition: 1.0f64] };
+        scroll.bringSubviewToFront(&control);
+        let tint: *mut AnyObject = unsafe { msg_send![objc2::class!(UIColor), labelColor] };
+        let _: () = unsafe { msg_send![&control, setTintColor: tint] };
+        std::mem::forget(target); // controls hold targets weakly; this one lives as long as the app
+    }
+
+    /// Hides the spinner once the reloaded page is in, and keeps it below the status bar.
+    pub fn loaded(webview: *mut c_void) {
+        let webview = unsafe { &*webview.cast::<AnyObject>() };
+        let scroll = scroll_view(webview);
+        if let Some(control) = scroll.refreshControl() {
+            control.endRefreshing();
+            // The page handles safe areas itself (viewport-fit=cover), so the control starts
+            // under the status bar and Dynamic Island; draw it below them instead.
+            let mut bounds = control.bounds();
+            bounds.origin.y = -scroll.safeAreaInsets().top;
+            control.setBounds(bounds);
+        }
+    }
+}
+
 #[cfg(not(target_os = "ios"))]
 fn start_scan(app: &AppHandle) {
     go(app, local("uten-kamera.html"));
@@ -178,10 +255,20 @@ pub fn run() {
         .setup(|app| {
             let handle = app.handle().clone();
             let start = Url::parse(BASE)?.join("/app")?;
-            WebviewWindowBuilder::new(app, "main", WebviewUrl::External(start))
+            let window = WebviewWindowBuilder::new(app, "main", WebviewUrl::External(start))
                 .title("Pengegave")
                 .on_navigation(move |url| on_navigation(&handle, url))
+                .on_page_load(|_w, _p| {
+                    #[cfg(target_os = "ios")]
+                    if _p.event() == tauri::webview::PageLoadEvent::Finished {
+                        let _ = _w.with_webview(|wv| scroll::loaded(wv.inner()));
+                    }
+                })
                 .build()?;
+            #[cfg(target_os = "ios")]
+            window.with_webview(|wv| scroll::install(wv.inner()))?;
+            #[cfg(not(target_os = "ios"))]
+            let _ = window;
             // Universal Links: a gift QR code scanned with the iPhone camera, or a shared link.
             let open = |app: &AppHandle, urls: Vec<Url>| {
                 if let Some(url) = urls.into_iter().find(|u| route(u) == Route::App) {
