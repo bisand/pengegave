@@ -124,11 +124,13 @@ Varselet inneholder bare `gift_id`. Service workeren åpner `/app/gift/{id}`, og
 
 ## Overgangen til Vipps
 
-Overgangen er udokumentert og må testes. Knappen «Vippse 500 kr til Mormor»:
+Vipps har ingen offentlig lenke som åpner «send penger» med mottaker eller beløp ferdig utfylt. Utviklerdokumentasjonen beskriver bare lenker for bedriftsbetaling, og fraråder å bygge `vipps://`-lenker selv. `vipps://send?phone=…&amount=…`, som tredjepartssider nevner, ble testet på iPhone 8. desember 2026: Vipps avviste den som en ukjent QR-kode. Siden lagrer heller ikke telefonnumre.
 
-1. Kopierer beløpet til utklippstavlen.
-2. Prøver å åpne Vipps med `vipps://`. Det er udokumentert, så det kan slutte å virke uten varsel.
-3. Viser en reserveskjerm hvis appen ikke åpnes: «Åpne Vipps, velg Mormor, lim inn 500 kr», med en knapp for å markere gaven som sendt.
+Giverens side har derfor tre knapper:
+
+1. «Kopier beløpet (500 kr)» legger tallet på utklippstavlen (WASM-klienten; knappen er skjult uten den).
+2. «Åpne Vipps og send til Mormor» åpner appen med `vipps://`. Det er udokumentert, men virker på iPhone. Giveren velger mottakeren og limer inn beløpet.
+3. «Jeg har sendt pengene» markerer andelen som sendt.
 
 ## Åpne spørsmål
 

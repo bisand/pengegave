@@ -349,6 +349,7 @@ blockquote{margin:0;padding:12px 16px;border-radius:12px;background:#f4f1ec;font
 a{color:var(--aksent)}
 .knapp{display:inline-block;width:100%;margin:8px 0;padding:14px 18px;border:0;border-radius:12px;background:var(--aksent);
  color:#111;font:inherit;font-weight:700;text-align:center;text-decoration:none;cursor:pointer}
+[hidden]{display:none!important}
 .knapp.sekundar{background:transparent;color:var(--fg);border:2px solid currentColor}
 .knapp.fare{background:#e5484d;color:#fff}
 .knapp:focus-visible,input:focus-visible,textarea:focus-visible{outline:3px solid #fff;outline-offset:2px}

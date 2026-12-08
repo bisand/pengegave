@@ -398,10 +398,15 @@ async fn gift(
     if g.status == "opened" && g.my_sent_at.is_none() {
         main += &format!(
             "<p>Send {amount} til {to} i Vipps, og trykk «Jeg har sendt» etterpå.</p>\
-             <a class=\"knapp\" href=\"vipps://\">Åpne Vipps</a>\
+             <button id=\"kopier\" class=\"knapp sekundar\" data-belop=\"{digits}\" hidden>\
+             Kopier beløpet ({amount})</button>\
+             <a class=\"knapp\" href=\"vipps://\">Åpne Vipps og send til {to}</a>\
              <form method=\"post\" action=\"/app/gave/{id}/sendt\">\
              <button class=\"knapp sekundar\">Jeg har sendt pengene</button></form>",
             amount = kroner(g.my_amount_nok),
+            // Vipps has no public link that pre-fills a person's number or an amount
+            // (docs/ARCHITECTURE.md), so the amount goes via the clipboard.
+            digits = g.my_amount_nok,
         );
     }
     if g.status == "created" {

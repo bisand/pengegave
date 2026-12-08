@@ -1,6 +1,6 @@
 //! The giver app's only client code. Everything else is server-rendered HTML.
 //!
-//! Registers `/sw.js` and wires the `#push` button: ask for permission inside the
+//! Wires `#kopier` (copies the amount for pasting in Vipps), registers `/sw.js` and wires the `#push` button: ask for permission inside the
 //! tap (Safari requires a user gesture), subscribe with the server's VAPID key and
 //! hand the subscription to `PUT /api/devices/me/push` (the device cookie authenticates).
 
@@ -14,6 +14,7 @@ use web_sys::{
 
 #[wasm_bindgen(start)]
 pub fn start() {
+    copy_button();
     let window = web_sys::window().expect("window");
     if !Reflect::has(&window, &"PushManager".into()).unwrap_or(false) {
         status(
@@ -46,6 +47,34 @@ pub fn start() {
                     "Du sa nei til varsler. Slå dem på i nettleserens innstillinger for denne siden.",
                 );
             }
+        });
+    });
+    let _ = button.add_event_listener_with_callback("click", on_tap.as_ref().unchecked_ref());
+    on_tap.forget();
+}
+
+/// `#kopier` stays hidden without this code, so nobody sees a button that does nothing.
+fn copy_button() {
+    let Some(button) = element("kopier") else {
+        return;
+    };
+    let Some(amount) = button.get_attribute("data-belop") else {
+        return;
+    };
+    let _ = button.remove_attribute("hidden");
+    let target = button.clone();
+    let on_tap = Closure::<dyn FnMut()>::new(move || {
+        let Some(window) = web_sys::window() else {
+            return;
+        };
+        let copied = JsFuture::from(window.navigator().clipboard().write_text(&amount));
+        let target = target.clone();
+        spawn_local(async move {
+            let text = match copied.await {
+                Ok(_) => "Kopiert ✓ Lim inn beløpet i Vipps",
+                Err(_) => "Fikk ikke kopiert. Skriv beløpet inn selv.",
+            };
+            target.set_text_content(Some(text));
         });
     });
     let _ = button.add_event_listener_with_callback("click", on_tap.as_ref().unchecked_ref());
