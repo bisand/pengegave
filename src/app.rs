@@ -25,7 +25,6 @@ const CSP: &str = "default-src 'none'; style-src 'self'; img-src 'self'; font-sr
                    'wasm-unsafe-eval'; connect-src 'self'; manifest-src 'self'; worker-src 'self'; \
                    form-action 'self'; frame-ancestors 'none'; base-uri 'none'";
 const HEAD: &str = "<link rel=\"manifest\" href=\"/manifest.webmanifest\">\
-                    <link rel=\"icon\" href=\"/ikon.svg\">\
                     <script type=\"module\" src=\"/boot.js\"></script>";
 /// Page background, light and dark (`--papp` in the CSS), for the browser and status bar.
 const BG_LIGHT: &str = "#f6f4fa";
@@ -104,6 +103,18 @@ pub fn router(limit: &crate::Limit, login: &crate::Limit) -> Router<AppState> {
             "/ikon.svg",
             get(|| asset("image/svg+xml", "max-age=86400", ICON)),
         )
+        .route(
+            "/favicon.ico",
+            get(|| asset("image/x-icon", "max-age=86400", FAVICON)),
+        )
+        .route(
+            "/ikon-180.png",
+            get(|| asset("image/png", "max-age=86400", ICON_180)),
+        )
+        .route(
+            "/ikon-512.png",
+            get(|| asset("image/png", "max-age=86400", ICON_512)),
+        )
         .merge(
             Router::new()
                 // Anything that creates devices, sends mail or renders a PDF.
@@ -131,12 +142,16 @@ const BOOT: &[u8] = include_bytes!("../static/boot.js");
 // wasm toolchain. The CI image job rebuilds them before building the server.
 const GLUE: &[u8] = include_bytes!("../static/pkg/client.js");
 const WASM: &[u8] = include_bytes!("../static/pkg/client_bg.wasm");
+// The app icon (a banknote tied with a gold ribbon). The PNGs are copies of the iOS
+// app's icons in native/icons; replace all of them together.
 const ICON: &[u8] = include_bytes!("../static/ikon.svg");
-// shortcut: SVG icon only; iOS wants a PNG apple-touch-icon for a sharp home-screen icon.
+const FAVICON: &[u8] = include_bytes!("../static/favicon.ico");
+const ICON_180: &[u8] = include_bytes!("../static/ikon-180.png");
+const ICON_512: &[u8] = include_bytes!("../static/ikon-512.png");
 const MANIFEST: &[u8] =
     br##"{"name":"Pengegave","short_name":"Pengegave","start_url":"/app","scope":"/",
 "display":"standalone","background_color":"#f6f4fa","theme_color":"#f6f4fa","lang":"nb",
-"icons":[{"src":"/ikon.svg","sizes":"any","type":"image/svg+xml","purpose":"any"}]}"##;
+"icons":[{"src":"/ikon.svg?v=2","sizes":"any","type":"image/svg+xml","purpose":"any"},\n{"src":"/ikon-512.png?v=2","sizes":"512x512","type":"image/png","purpose":"any maskable"}]}"##;
 
 async fn asset(kind: &'static str, cache: &'static str, body: &'static [u8]) -> Response {
     let cache = if cache == "no-cache" {

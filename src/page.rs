@@ -107,11 +107,15 @@ pub(crate) fn layout_with_head(title: &str, class: &str, head: &str, main: &str)
         "<!doctype html><html lang=\"nb\"><head><meta charset=\"utf-8\">\
          <meta name=\"viewport\" content=\"width=device-width,initial-scale=1,viewport-fit=cover\">\
          <meta name=\"robots\" content=\"noindex\">\
-         <title>{title}</title><link rel=\"stylesheet\" href=\"/stil.css?v={v}\">{head}</head>\
+         <title>{title}</title><link rel=\"stylesheet\" href=\"/stil.css?v={v}\">{ICON_LINKS}{head}</head>\
          <body class=\"{class}\"><main>{main}</main></body></html>",
         v = *CSS_HASH,
     )
 }
+
+// Bump ?v= when the icon changes: browsers keep favicons long past max-age.
+const ICON_LINKS: &str = "<link rel=\"icon\" href=\"/ikon.svg?v=2\" type=\"image/svg+xml\">\
+     <link rel=\"apple-touch-icon\" href=\"/ikon-180.png?v=2\">";
 
 const BOX: &str =
     "<span class=\"eske\"><span class=\"lokk\"><span class=\"sloyfe\"></span></span></span>";

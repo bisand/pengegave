@@ -1354,3 +1354,27 @@ async fn info_pages_and_account_deletion(db: PgPool) {
             .unwrap();
     assert_eq!((gifts, devices), (1, 1));
 }
+
+#[sqlx::test]
+async fn every_page_links_the_current_icons(db: PgPool) {
+    let (app, _) = setup(db);
+    for (uri, kind) in [
+        ("/ikon.svg", "image/svg+xml"),
+        ("/favicon.ico", "image/x-icon"),
+        ("/ikon-180.png", "image/png"),
+        ("/ikon-512.png", "image/png"),
+    ] {
+        let res = app
+            .clone()
+            .oneshot(Request::get(uri).body(Body::empty()).unwrap())
+            .await
+            .unwrap();
+        assert_eq!(res.status(), StatusCode::OK, "{uri}");
+        assert_eq!(res.headers()[header::CONTENT_TYPE], kind, "{uri}");
+    }
+    for uri in ["/app", "/personvern", "/app/skann", "/g/finnesikke"] {
+        let (_, body) = page(&app, uri, None).await;
+        assert!(body.contains("/ikon.svg?v=2"), "{uri}");
+        assert!(body.contains("rel=\"apple-touch-icon\""), "{uri}");
+    }
+}

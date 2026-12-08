@@ -17,7 +17,7 @@ self.addEventListener("push", (e) => {
         : `Trykk for å sende ${g.my_amount_nok} kr.`;
     } catch (_) { /* offline or signed out: the generic text will do */ }
     await self.registration.showNotification(title, {
-      body, tag: giftId, icon: "/ikon.svg", badge: "/ikon.svg", data: { giftId },
+      body, tag: giftId, icon: "/ikon-512.png?v=2", badge: "/ikon-512.png?v=2", data: { giftId },
     });
   })());
 });
