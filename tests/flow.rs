@@ -1092,3 +1092,37 @@ async fn archive_delete_and_auto_archive(db: PgPool) {
         .unwrap();
     assert_eq!(left, 1, "only Tante's gift is left");
 }
+
+#[sqlx::test]
+async fn every_response_has_security_headers(db: PgPool) {
+    let (app, _) = setup(db);
+    for uri in ["/app", "/motiv/jul.svg", "/api/gifts", "/nope"] {
+        let res = app
+            .clone()
+            .oneshot(Request::get(uri).body(Body::empty()).unwrap())
+            .await
+            .unwrap();
+        let h = res.headers();
+        assert!(
+            h[header::STRICT_TRANSPORT_SECURITY]
+                .to_str()
+                .unwrap()
+                .contains("max-age="),
+            "{uri}"
+        );
+        assert_eq!(h[header::X_CONTENT_TYPE_OPTIONS], "nosniff", "{uri}");
+        assert!(h.contains_key("permissions-policy"), "{uri}");
+        assert!(h.contains_key(header::CONTENT_SECURITY_POLICY), "{uri}");
+    }
+    // A page keeps its own, richer CSP.
+    let res = app
+        .oneshot(Request::get("/app").body(Body::empty()).unwrap())
+        .await
+        .unwrap();
+    assert!(
+        res.headers()[header::CONTENT_SECURITY_POLICY]
+            .to_str()
+            .unwrap()
+            .contains("script-src 'self'")
+    );
+}

@@ -121,6 +121,39 @@ pub fn app(state: AppState) -> Router {
         .merge(page::router(&limit))
         .merge(app::router(&limit))
         .with_state(state)
+        .layer(axum::middleware::map_response(security_headers))
+}
+
+/// Headers every response gets. Pages set their own CSP; anything else (SVG, JSON,
+/// fonts) gets a locked-down one, so an SVG opened directly can't run script.
+async fn security_headers(mut res: axum::response::Response) -> axum::response::Response {
+    use axum::http::{HeaderValue, header};
+    let h = res.headers_mut();
+    h.insert(
+        header::STRICT_TRANSPORT_SECURITY,
+        HeaderValue::from_static("max-age=63072000; includeSubDomains"),
+    );
+    h.insert(
+        header::X_CONTENT_TYPE_OPTIONS,
+        HeaderValue::from_static("nosniff"),
+    );
+    h.insert(
+        "permissions-policy",
+        HeaderValue::from_static("camera=(), microphone=(), geolocation=(), payment=()"),
+    );
+    // Browsers' built-in PDF viewers break under a strict CSP; the card PDF carries no script.
+    let pdf = h
+        .get(header::CONTENT_TYPE)
+        .is_some_and(|v| v == "application/pdf");
+    if !pdf {
+        h.entry(header::CONTENT_SECURITY_POLICY)
+            .or_insert(HeaderValue::from_static(
+                "default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'",
+            ));
+    }
+    h.entry(header::REFERRER_POLICY)
+        .or_insert(HeaderValue::from_static("no-referrer"));
+    res
 }
 
 pub async fn migrate(db: &PgPool) -> Result<(), sqlx::migrate::MigrateError> {
