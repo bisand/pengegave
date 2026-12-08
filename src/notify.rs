@@ -47,12 +47,14 @@ pub struct WebPushNotifier {
     /// `mailto:` or `https:` contact the push services may use.
     subject: String,
     http: reqwest::Client,
+    /// To forget subscriptions the push service says are gone.
+    db: sqlx::PgPool,
 }
 
 impl WebPushNotifier {
     /// `pem` is a P-256 private key, e.g. from
     /// `openssl ecparam -name prime256v1 -genkey -noout -out vapid.pem`.
-    pub fn new(pem: &[u8], subject: String) -> Result<Self, WebPushError> {
+    pub fn new(pem: &[u8], subject: String, db: sqlx::PgPool) -> Result<Self, WebPushError> {
         let vapid = VapidSignatureBuilder::from_pem_no_sub(pem)?;
         let public_key = Base64UrlSafeNoPadding::encode_to_string(vapid.get_public_key())
             .map_err(|_| WebPushError::InvalidCryptoKeys)?;
@@ -60,8 +62,11 @@ impl WebPushNotifier {
             vapid,
             public_key,
             subject,
+            db,
             http: reqwest::Client::builder()
                 .timeout(std::time::Duration::from_secs(10))
+                // A push service never redirects; following one could reach internal hosts.
+                .redirect(reqwest::redirect::Policy::none())
                 .build()
                 .map_err(|_| WebPushError::Unspecified)?,
         })
@@ -103,10 +108,24 @@ impl Notifier for WebPushNotifier {
     fn gift_opened(&self, target: &PushTarget, gift_id: &str) {
         let (this, target, gift_id) = (self.clone(), target.clone(), gift_id.to_string());
         tokio::spawn(async move {
-            // shortcut: a gone subscription (404/410) is only logged; clear it in the
-            // device row when the purge job lands.
-            if let Err(e) = this.send(target, gift_id.clone()).await {
-                tracing::warn!(gift_id, error = %e, "push failed");
+            let endpoint = target.endpoint.clone();
+            match this.send(target, gift_id.clone()).await {
+                Ok(()) => {}
+                // 404/410: the browser dropped the subscription; stop trying it.
+                Err(WebPushError::EndpointNotFound(_) | WebPushError::EndpointNotValid(_)) => {
+                    tracing::info!(gift_id, "push subscription gone, clearing it");
+                    let r = sqlx::query(
+                        "UPDATE device SET push_endpoint = NULL, push_p256dh = NULL, \
+                         push_auth = NULL WHERE push_endpoint = $1",
+                    )
+                    .bind(endpoint)
+                    .execute(&this.db)
+                    .await;
+                    if let Err(e) = r {
+                        tracing::warn!(error = %e, "could not clear push subscription");
+                    }
+                }
+                Err(e) => tracing::warn!(gift_id, error = %e, "push failed"),
             }
         });
     }

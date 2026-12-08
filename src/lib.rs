@@ -100,11 +100,20 @@ pub type Limit = GovernorLayer<SmartIpKeyExtractor, NoOpMiddleware, axum::body::
 /// shortcut: the count is per replica (2 replicas double it); move to Postgres
 /// or Redis only if abuse shows up.
 fn limit() -> Limit {
+    governor(std::time::Duration::from_secs(1), 60)
+}
+
+/// Asking for a login code mails someone: ten, then one every six seconds per IP.
+fn login_limit() -> Limit {
+    governor(std::time::Duration::from_secs(6), 10)
+}
+
+fn governor(period: std::time::Duration, burst: u32) -> Limit {
     let config = GovernorConfigBuilder::default()
         // Behind Traefik, which drops client-sent X-Forwarded-For/X-Real-Ip and sets its own.
         .key_extractor(SmartIpKeyExtractor)
-        .per_second(1)
-        .burst_size(60)
+        .period(period)
+        .burst_size(burst)
         .finish()
         .expect("valid rate limit");
     let limiter = config.limiter().clone();
@@ -119,15 +128,95 @@ fn limit() -> Limit {
 }
 
 pub fn app(state: AppState) -> Router {
-    let limit = limit();
-    api::router(&limit)
+    let (limit, login) = (limit(), login_limit());
+    api::router(&limit, &login)
         .merge(page::router(&limit))
-        .merge(app::router(&limit))
+        .merge(app::router(&limit, &login))
         .with_state(state)
+        .layer(axum::middleware::map_response(security_headers))
+}
+
+/// Headers every response gets. Pages set their own CSP; anything else (SVG, JSON,
+/// fonts) gets a locked-down one, so an SVG opened directly can't run script.
+async fn security_headers(mut res: axum::response::Response) -> axum::response::Response {
+    use axum::http::{HeaderValue, header};
+    let h = res.headers_mut();
+    h.insert(
+        header::STRICT_TRANSPORT_SECURITY,
+        HeaderValue::from_static("max-age=63072000; includeSubDomains"),
+    );
+    h.insert(
+        header::X_CONTENT_TYPE_OPTIONS,
+        HeaderValue::from_static("nosniff"),
+    );
+    h.insert(
+        "permissions-policy",
+        HeaderValue::from_static("camera=(), microphone=(), geolocation=(), payment=()"),
+    );
+    // Browsers' built-in PDF viewers break under a strict CSP; the card PDF carries no script.
+    let pdf = h
+        .get(header::CONTENT_TYPE)
+        .is_some_and(|v| v == "application/pdf");
+    if !pdf {
+        h.entry(header::CONTENT_SECURITY_POLICY)
+            .or_insert(HeaderValue::from_static(
+                "default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'",
+            ));
+    }
+    h.entry(header::REFERRER_POLICY)
+        .or_insert(HeaderValue::from_static("no-referrer"));
+    res
 }
 
 pub async fn migrate(db: &PgPool) -> Result<(), sqlx::migrate::MigrateError> {
     sqlx::migrate!("./migrations").run(db).await
+}
+
+/// Deletes unsent gifts past `purge_after` (contributions cascade) and expired login
+/// codes. Sent gifts stay until their givers delete them from the archive.
+/// Idempotent, so every replica may run it. Returns the number of gifts deleted.
+pub async fn purge(db: &PgPool, now: i64) -> Result<u64, sqlx::Error> {
+    let gifts = sqlx::query("DELETE FROM gift WHERE purge_after < $1 AND status <> 'sent'")
+        .bind(now)
+        .execute(db)
+        .await?
+        .rows_affected();
+    sqlx::query("DELETE FROM login_code WHERE expires_at < $1")
+        .bind(now)
+        .execute(db)
+        .await?;
+    // Anonymous accounts that never made or joined a gift in 30 days: nothing to keep.
+    let idle = "SELECT a.id FROM account a WHERE a.email_hash IS NULL AND a.created_at < $1 \
+        AND NOT EXISTS (SELECT 1 FROM gift g WHERE g.account_id = a.id) \
+        AND NOT EXISTS (SELECT 1 FROM contribution c WHERE c.account_id = a.id)";
+    let mut tx = db.begin().await?;
+    sqlx::query(&format!("DELETE FROM device WHERE account_id IN ({idle})"))
+        .bind(now - 30 * 24 * 3600)
+        .execute(&mut *tx)
+        .await?;
+    sqlx::query(&format!(
+        "DELETE FROM account WHERE id IN ({idle}) \
+         AND NOT EXISTS (SELECT 1 FROM device d WHERE d.account_id = account.id)"
+    ))
+    .bind(now - 30 * 24 * 3600)
+    .execute(&mut *tx)
+    .await?;
+    tx.commit().await?;
+    Ok(gifts)
+}
+
+/// Moves sent gifts to each giver's archive once their `archive_after_days` have passed.
+pub async fn auto_archive(db: &PgPool, now: i64) -> Result<u64, sqlx::Error> {
+    Ok(sqlx::query(
+        "UPDATE contribution c SET archived_at = $1 FROM gift g, account a \
+         WHERE g.id = c.gift_id AND a.id = c.account_id AND c.archived_at IS NULL \
+         AND g.status = 'sent' AND a.archive_after_days IS NOT NULL \
+         AND g.sent_at + a.archive_after_days * 86400 < $1",
+    )
+    .bind(now)
+    .execute(db)
+    .await?
+    .rows_affected())
 }
 
 pub fn now() -> i64 {

@@ -1,10 +1,11 @@
 use std::sync::Arc;
 
 use pengegave::{
-    AppState, app, listen,
+    AppState, app, auto_archive, listen,
     mail::Postbud,
     migrate,
     notify::{DynNotifier, LogNotifier, WebPushNotifier},
+    now, purge,
 };
 use sqlx::postgres::PgPoolOptions;
 use tracing_subscriber::EnvFilter;
@@ -35,6 +36,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         Ok(path) => Arc::new(WebPushNotifier::new(
             &std::fs::read(path)?,
             env("VAPID_SUBJECT", &base_url),
+            db.clone(),
         )?),
         Err(_) => {
             tracing::warn!("VAPID_KEY_FILE not set: push notifications are only logged");
@@ -59,6 +61,20 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         });
     }
     state.apple_app_id = std::env::var("APPLE_APP_ID").ok();
+    let purge_db = state.db.clone();
+    tokio::spawn(async move {
+        let mut tick = tokio::time::interval(std::time::Duration::from_secs(60 * 60));
+        loop {
+            tick.tick().await;
+            match purge(&purge_db, now()).await {
+                Ok(n) => tracing::info!(gifts = n, "purged"),
+                Err(e) => tracing::warn!(error = %e, "purge failed"),
+            }
+            if let Err(e) = auto_archive(&purge_db, now()).await {
+                tracing::warn!(error = %e, "auto-archive failed");
+            }
+        }
+    });
     let listener_state = state.clone();
     tokio::spawn(async move {
         if let Err(e) = listen(listener_state).await {

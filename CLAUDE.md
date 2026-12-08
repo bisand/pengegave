@@ -36,7 +36,7 @@ Env: `DATABASE_URL`, `BASE_URL` (put into QR codes), `LISTEN_ADDR`, `DB_MAX_CONN
 - `client/` – Rust/WASM: registers `sw.js`, the "Slå på varsler" button, push subscription
 - `static/` – `sw.js`, `boot.js`, icon, built `pkg/`; embedded into the binary
 - `src/notify.rs` – `Notifier` trait, `WebPushNotifier` (VAPID), `LogNotifier`
-- `src/login.rs` – email + six-digit code login, account merging; `src/mail.rs` – `Mailer` (postbud, log)
+- `src/login.rs` – email + eight-character code login, account merging; `src/mail.rs` – `Mailer` (postbud, log)
 - `native/` – Tauri 2 iOS shell around `/app` (own Cargo workspace): routing, in-app QR scan, Universal Links; see `native/README.md`
 - `deploy/` – Kustomize for the Hetzner cluster (CNPG Postgres, Deployment, Ingress); Flux applies it
 - `src/design.rs` – occasions, gift papers, card sizes; the printable card as SVG and PDF (svg2pdf, embedded Libertinus fonts)
@@ -47,6 +47,5 @@ Env: `DATABASE_URL`, `BASE_URL` (put into QR codes), `LISTEN_ADDR`, `DB_MAX_CONN
 ## Next up
 
 1. Real-device push test (Android Chrome; iPhone from the home screen) once deployed.
-2. Native shells: iOS started in `native/` (run `cargo tauri ios init` after `brew install cocoapods`, fill in Team ID, set `APPLE_APP_ID`); still missing APNs push and Android.
-3. Purge job for rows past `purge_after`; clear device push fields on 404/410.
-4. Check that plain `vipps://` opens Vipps from Chrome on Android (works on iPhone). Pre-filled number or amount is not possible: see "Overgangen til Vipps" in docs/ARCHITECTURE.md.
+2. Native shells: iOS in `native/` (see its README); still missing APNs push and Android.
+3. Check that plain `vipps://` opens Vipps from Chrome on Android (works on iPhone). Pre-filled number or amount is not possible: see "Overgangen til Vipps" in docs/ARCHITECTURE.md.

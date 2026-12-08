@@ -89,7 +89,7 @@ async fn call(
     )
 }
 
-/// A device with a push subscription at `https://push.example/{name}`.
+/// A device with a push subscription at `https://fcm.googleapis.com/fcm/send/{name}`.
 async fn device(app: &axum::Router, name: &str) -> String {
     let (st, dev) = call(app, "POST", "/api/devices", None, None).await;
     assert_eq!(st, StatusCode::CREATED);
@@ -100,7 +100,7 @@ async fn device(app: &axum::Router, name: &str) -> String {
         "/api/devices/me/push",
         Some(&bearer),
         Some(
-            json!({"endpoint": format!("https://push.example/{name}"), "keys": {"p256dh": "k", "auth": "a"}}),
+            json!({"endpoint": format!("https://fcm.googleapis.com/fcm/send/{name}"), "keys": {"p256dh": "k", "auth": "a"}}),
         ),
     )
     .await;
@@ -279,9 +279,9 @@ async fn spleis_flow(db: PgPool) {
     assert_eq!(
         rec.endpoints(),
         [
-            "https://push.example/a-org",
-            "https://push.example/b",
-            "https://push.example/c"
+            "https://fcm.googleapis.com/fcm/send/a-org",
+            "https://fcm.googleapis.com/fcm/send/b",
+            "https://fcm.googleapis.com/fcm/send/c"
         ]
     );
     let (st, _) = call(
@@ -516,7 +516,7 @@ async fn giver_app_with_cookie(db: PgPool) {
         .header(header::COOKIE, &org)
         .header(header::CONTENT_TYPE, "application/json")
         .body(Body::from(
-            json!({"endpoint": "https://push.example/org", "keys": {"p256dh": "k", "auth": "a"}})
+            json!({"endpoint": "https://fcm.googleapis.com/fcm/send/org", "keys": {"p256dh": "k", "auth": "a"}})
                 .to_string(),
         ))
         .unwrap();
@@ -563,7 +563,7 @@ async fn giver_app_with_cookie(db: PgPool) {
             .to_string()
     };
     form(&app, &format!("/g/{tok}/open"), None, "").await;
-    assert_eq!(rec.endpoints(), ["https://push.example/org"]);
+    assert_eq!(rec.endpoints(), ["https://fcm.googleapis.com/fcm/send/org"]);
     let (_, gift) = page(&app, &location, Some(&per)).await;
     assert!(gift.contains("vipps://") && gift.contains("1\u{202f}200\u{a0}kr"));
     // The copy button carries the bare number Vipps accepts when pasted.
@@ -736,7 +736,10 @@ async fn email_login_joins_devices(db: PgPool) {
     call(&app, "POST", &format!("/api/g/{tok}/open"), None, None).await;
     assert_eq!(
         rec.endpoints(),
-        ["https://push.example/laptop", "https://push.example/phone"]
+        [
+            "https://fcm.googleapis.com/fcm/send/laptop",
+            "https://fcm.googleapis.com/fcm/send/phone"
+        ]
     );
 
     // Nothing but a keyed hash of the address is stored.
@@ -960,4 +963,313 @@ async fn scan_link_and_browser_help(db: PgPool) {
     let (st, help) = page(&app, "/app/skann", None).await;
     assert_eq!(st, StatusCode::OK);
     assert!(help.contains("Kamera-appen"));
+}
+
+#[sqlx::test]
+async fn purge_deletes_expired_gifts_and_codes(db: PgPool) {
+    let (app, _) = setup(db.clone());
+    let dev = device(&app, "phone").await;
+    let mut ids = vec![];
+    for to in ["Mormor", "Morfar"] {
+        let (_, g) = call(
+            &app,
+            "POST",
+            "/api/gifts",
+            Some(&dev),
+            Some(json!({"recipient_label": to, "from_label": "Ola", "amount_nok": 100, "theme": "jul"})),
+        )
+        .await;
+        ids.push(g["id"].as_str().unwrap().to_string());
+    }
+    // Cancelling shortens the keep time from a year to 30 days.
+    let (st, _) = call(
+        &app,
+        "DELETE",
+        &format!("/api/gifts/{}", ids[0]),
+        Some(&dev),
+        None,
+    )
+    .await;
+    assert!(st.is_success(), "{st}");
+
+    let now = pengegave::now();
+    assert_eq!(pengegave::purge(&db, now).await.unwrap(), 0);
+    assert_eq!(pengegave::purge(&db, now + 31 * 86400).await.unwrap(), 1);
+    let (st, _) = call(
+        &app,
+        "GET",
+        &format!("/api/gifts/{}", ids[0]),
+        Some(&dev),
+        None,
+    )
+    .await;
+    assert_eq!(st, StatusCode::NOT_FOUND);
+    assert_eq!(pengegave::purge(&db, now + 366 * 86400).await.unwrap(), 1);
+}
+
+#[sqlx::test]
+async fn archive_delete_and_auto_archive(db: PgPool) {
+    let (app, _) = setup(db.clone());
+    let new = |to: &str| {
+        format!("recipient_label={to}&from_label=Ola&amount_nok=100&theme=jul&wrapping=kraft")
+    };
+    let (_, loc, set_cookie) = form(&app, "/app/ny", None, &new("Mormor")).await;
+    let me = set_cookie.unwrap().split(';').next().unwrap().to_string();
+    let sent_id = loc.strip_prefix("/app/gave/").unwrap().to_string();
+    let (_, loc, _) = form(&app, "/app/ny", Some(&me), &new("Morfar")).await;
+    let cancelled_id = loc.strip_prefix("/app/gave/").unwrap().to_string();
+    let (_, loc, _) = form(&app, "/app/ny", Some(&me), &new("Tante")).await;
+    let auto_id = loc.strip_prefix("/app/gave/").unwrap().to_string();
+
+    // Open and pay two, cancel one.
+    for id in [&sent_id, &auto_id] {
+        let req = Request::get(format!("/api/gifts/{id}"))
+            .header(header::COOKIE, &me)
+            .body(Body::empty())
+            .unwrap();
+        let tok = serde_json::from_slice::<Value>(&send(&app, req).await.1).unwrap()["token"]
+            .as_str()
+            .unwrap()
+            .to_string();
+        call(&app, "POST", &format!("/api/g/{tok}/open"), None, None).await;
+        form(&app, &format!("/app/gave/{id}/sendt"), Some(&me), "").await;
+    }
+    form(
+        &app,
+        &format!("/app/gave/{cancelled_id}/avbryt"),
+        Some(&me),
+        "",
+    )
+    .await;
+
+    // Cancelled lives only under Avbrutt; it can't be archived, but it can be deleted.
+    let (_, active) = page(&app, "/app", Some(&me)).await;
+    assert!(active.contains("Til Mormor") && !active.contains("Til Morfar"));
+    let (_, cancelled) = page(&app, "/app?vis=avbrutt", Some(&me)).await;
+    assert!(cancelled.contains("Til Morfar") && !cancelled.contains("Til Mormor"));
+    let (st, _, _) = form(
+        &app,
+        &format!("/app/gave/{cancelled_id}/arkiver"),
+        Some(&me),
+        "",
+    )
+    .await;
+    assert_eq!(st, StatusCode::CONFLICT);
+
+    // A sent gift can't be deleted until it is archived.
+    let (st, _, _) = form(&app, &format!("/app/gave/{sent_id}/slett"), Some(&me), "").await;
+    assert_eq!(st, StatusCode::CONFLICT);
+    let (st, loc, _) = form(&app, &format!("/app/gave/{sent_id}/arkiver"), Some(&me), "").await;
+    assert_eq!((st, loc.as_str()), (StatusCode::SEE_OTHER, "/app"));
+    let (_, active) = page(&app, "/app", Some(&me)).await;
+    assert!(!active.contains("Til Mormor"));
+    let (_, archive) = page(&app, "/app?vis=arkiv", Some(&me)).await;
+    assert!(archive.contains("Til Mormor"));
+
+    // The purge leaves sent gifts alone; it only takes the cancelled one after 30 days.
+    let now = pengegave::now();
+    assert_eq!(pengegave::purge(&db, now + 400 * 86400).await.unwrap(), 1);
+    assert!(
+        page(&app, "/app?vis=arkiv", Some(&me))
+            .await
+            .1
+            .contains("Til Mormor")
+    );
+
+    // Auto-archive follows the account's setting; off means never.
+    let (st, _, _) = form(&app, "/app/innstillinger", Some(&me), "dager=0").await;
+    assert_eq!(st, StatusCode::OK, "0 is refused on the page");
+    form(&app, "/app/innstillinger", Some(&me), "dager=").await;
+    assert_eq!(
+        pengegave::auto_archive(&db, now + 400 * 86400)
+            .await
+            .unwrap(),
+        0
+    );
+    form(&app, "/app/innstillinger", Some(&me), "dager=7").await;
+    assert!(
+        page(&app, "/app/innstillinger", Some(&me))
+            .await
+            .1
+            .contains("value=\"7\"")
+    );
+    assert_eq!(
+        pengegave::auto_archive(&db, now + 6 * 86400).await.unwrap(),
+        0
+    );
+    assert_eq!(
+        pengegave::auto_archive(&db, now + 8 * 86400).await.unwrap(),
+        1
+    );
+    assert!(
+        page(&app, "/app?vis=arkiv", Some(&me))
+            .await
+            .1
+            .contains("Til Tante")
+    );
+
+    // Deleting from the archive removes it for good.
+    let (st, loc, _) = form(&app, &format!("/app/gave/{sent_id}/slett"), Some(&me), "").await;
+    assert_eq!(
+        (st, loc.as_str()),
+        (StatusCode::SEE_OTHER, "/app?vis=arkiv")
+    );
+    assert_eq!(
+        page(&app, &format!("/app/gave/{sent_id}"), Some(&me))
+            .await
+            .0,
+        StatusCode::NOT_FOUND
+    );
+    let left: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM gift")
+        .fetch_one(&db)
+        .await
+        .unwrap();
+    assert_eq!(left, 1, "only Tante's gift is left");
+}
+
+#[sqlx::test]
+async fn every_response_has_security_headers(db: PgPool) {
+    let (app, _) = setup(db);
+    for uri in ["/app", "/motiv/jul.svg", "/api/gifts", "/nope"] {
+        let res = app
+            .clone()
+            .oneshot(Request::get(uri).body(Body::empty()).unwrap())
+            .await
+            .unwrap();
+        let h = res.headers();
+        assert!(
+            h[header::STRICT_TRANSPORT_SECURITY]
+                .to_str()
+                .unwrap()
+                .contains("max-age="),
+            "{uri}"
+        );
+        assert_eq!(h[header::X_CONTENT_TYPE_OPTIONS], "nosniff", "{uri}");
+        assert!(h.contains_key("permissions-policy"), "{uri}");
+        assert!(h.contains_key(header::CONTENT_SECURITY_POLICY), "{uri}");
+    }
+    // A page keeps its own, richer CSP.
+    let res = app
+        .oneshot(Request::get("/app").body(Body::empty()).unwrap())
+        .await
+        .unwrap();
+    assert!(
+        res.headers()[header::CONTENT_SECURITY_POLICY]
+            .to_str()
+            .unwrap()
+            .contains("script-src 'self'")
+    );
+}
+
+#[sqlx::test]
+async fn wrong_guesses_never_lock_out_the_owner(db: PgPool) {
+    let mail = Arc::new(Mailbox::default());
+    let mut state = AppState::new(db, Arc::new(Recorder::default()), "https://pengegave.eu");
+    state.mailer = mail.clone();
+    let app = app(state);
+    let login = |dev: String| {
+        let app = app.clone();
+        async move {
+            call(
+                &app,
+                "POST",
+                "/api/login",
+                Some(&dev),
+                Some(json!({"email": "ola@example.no"})),
+            )
+            .await
+            .0
+        }
+    };
+    // An attacker burns codes on six devices, every guess wrong.
+    for _ in 0..6 {
+        let dev = device(&app, "x").await;
+        assert_eq!(login(dev.clone()).await, StatusCode::NO_CONTENT);
+        for _ in 0..6 {
+            call(
+                &app,
+                "POST",
+                "/api/login/verify",
+                Some(&dev),
+                Some(json!({"code": "0000-0000"})),
+            )
+            .await;
+        }
+    }
+    // The owner still gets a code, and typing it loosely still works.
+    let owner = device(&app, "owner").await;
+    let (st, _) = call(
+        &app,
+        "POST",
+        "/api/login",
+        Some(&owner),
+        Some(json!({"email": "ola@example.no"})),
+    )
+    .await;
+    assert_eq!(st, StatusCode::NO_CONTENT);
+    let code = mail.last_code();
+    assert_eq!(code.len(), 9, "{code}");
+    let typed = code.replace('-', " ").to_lowercase();
+    let (st, _) = call(
+        &app,
+        "POST",
+        "/api/login/verify",
+        Some(&owner),
+        Some(json!({"code": typed})),
+    )
+    .await;
+    assert_eq!(st, StatusCode::NO_CONTENT);
+}
+
+#[sqlx::test]
+async fn push_endpoint_must_be_a_push_service(db: PgPool) {
+    let (app, _) = setup(db.clone());
+    let dev = device(&app, "x").await;
+    for bad in [
+        "https://10.0.0.1/x",
+        "http://fcm.googleapis.com/x",
+        "https://fcm.googleapis.com.evil.example/x",
+        "https://evilpush.apple.com/x",
+        "https://fcm.googleapis.com:8443/x",
+    ] {
+        let (st, _) = call(
+            &app,
+            "PUT",
+            "/api/devices/me/push",
+            Some(&dev),
+            Some(json!({"endpoint": bad, "keys": {"p256dh": "k", "auth": "a"}})),
+        )
+        .await;
+        assert_eq!(st, StatusCode::BAD_REQUEST, "{bad}");
+    }
+    for good in [
+        "https://web.push.apple.com/abc",
+        "https://updates.push.services.mozilla.com/wpush/v2/x",
+    ] {
+        let (st, _) = call(
+            &app,
+            "PUT",
+            "/api/devices/me/push",
+            Some(&dev),
+            Some(json!({"endpoint": good, "keys": {"p256dh": "k", "auth": "a"}})),
+        )
+        .await;
+        assert_eq!(st, StatusCode::NO_CONTENT, "{good}");
+    }
+    // A first-time visitor has no account yet, so no settings link.
+    let (st, home) = page(&app, "/app", None).await;
+    assert_eq!(st, StatusCode::OK);
+    assert!(!home.contains("/app/innstillinger"));
+    // An idle anonymous device with no gifts is purged after 30 days.
+    let n = || async {
+        sqlx::query_scalar::<_, i64>("SELECT COUNT(*) FROM device")
+            .fetch_one(&db)
+            .await
+            .unwrap()
+    };
+    assert_eq!(n().await, 1);
+    pengegave::purge(&db, pengegave::now() + 31 * 86400)
+        .await
+        .unwrap();
+    assert_eq!(n().await, 0);
 }

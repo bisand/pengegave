@@ -30,18 +30,16 @@ const HEAD: &str = "<link rel=\"manifest\" href=\"/manifest.webmanifest\">\
                     <link rel=\"icon\" href=\"/ikon.svg\">\
                     <script type=\"module\" src=\"/boot.js\"></script>";
 
-pub fn router(limit: &crate::Limit) -> Router<AppState> {
+pub fn router(limit: &crate::Limit, login: &crate::Limit) -> Router<AppState> {
     Router::new()
         .route("/app", get(home))
-        .route("/app/ny", get(new_form).post(create))
         .route("/app/gave/{id}", get(gift))
         .route("/app/gave/{id}/sendt", axum::routing::post(sent))
         .route("/app/gave/{id}/avbryt", axum::routing::post(cancel))
+        .route("/app/gave/{id}/arkiver", axum::routing::post(archive))
+        .route("/app/gave/{id}/slett", axum::routing::post(delete))
+        .route("/app/innstillinger", get(settings).post(save_settings))
         .route("/app/gave/{id}/kort", get(card).post(card_design))
-        .route("/app/gave/{id}/kort.pdf", get(card_pdf))
-        .route("/app/gave/{id}/kort/send", axum::routing::post(card_mail))
-        .route("/app/logg-inn", get(login_form).post(login_start))
-        .route("/app/logg-inn/kode", axum::routing::post(login_code))
         .route("/app/logg-ut", axum::routing::post(logout))
         .route("/sw.js", get(|| asset("text/javascript", "no-cache", SW)))
         .route(
@@ -66,8 +64,19 @@ pub fn router(limit: &crate::Limit) -> Router<AppState> {
         )
         .merge(
             Router::new()
+                // Anything that creates devices, sends mail or renders a PDF.
+                .route("/app/ny", get(new_form).post(create))
+                .route("/app/gave/{id}/kort.pdf", get(card_pdf))
+                .route("/app/gave/{id}/kort/send", axum::routing::post(card_mail))
+                .route("/app/logg-inn", get(login_form))
+                .route("/app/logg-inn/kode", axum::routing::post(login_code))
                 .route("/app/join/{jt}", get(join_form).post(join))
                 .route_layer(limit.clone()),
+        )
+        .merge(
+            Router::new()
+                .route("/app/logg-inn", axum::routing::post(login_start))
+                .route_layer(login.clone()),
         )
 }
 
@@ -177,6 +186,7 @@ fn reason(e: &ApiError) -> Option<&'static str> {
         }
         ApiError::BadRequest("code expired") => "Koden er utløpt. Be om en ny.",
         ApiError::BadRequest("no code requested") => "Be om en kode først.",
+        ApiError::BadRequest("days must be 1 to 3650") => "Velg mellom 1 og 3650 dager.",
         ApiError::BadRequest(_) => "Sjekk feltene og prøv igjen.",
         ApiError::TooMany(_) => "Vent litt før du ber om en ny kode.",
         ApiError::Unavailable(_) => "Vi fikk ikke sendt e-posten. Prøv igjen om litt.",
@@ -200,11 +210,67 @@ fn error_box(e: ApiError) -> Result<String, Response> {
 
 // ---------- pages ----------
 
-async fn home(State(s): State<AppState>, headers: HeaderMap) -> Result<Response, ApiError> {
+#[derive(Deserialize, Default)]
+struct HomeQuery {
+    #[serde(default)]
+    vis: String,
+}
+
+/// The shelves of the home list, as (query value, tab label).
+const SHELVES: [(&str, &str); 3] = [("", "Aktive"), ("arkiv", "Arkiv"), ("avbrutt", "Avbrutt")];
+
+fn shelf_link(g: &GiftView) -> (&'static str, &'static str) {
+    if g.status == "cancelled" {
+        ("/app?vis=avbrutt", "Avbrutte gaver")
+    } else if g.my_archived_at.is_some() {
+        ("/app?vis=arkiv", "Arkivet")
+    } else {
+        ("/app", "Gavene dine")
+    }
+}
+
+async fn home(
+    State(s): State<AppState>,
+    headers: HeaderMap,
+    Query(q): Query<HomeQuery>,
+) -> Result<Response, ApiError> {
     let dev = api::authenticate(&s, &headers).await?;
+    let shelf = match q.vis.as_str() {
+        "arkiv" => api::Shelf::Archive,
+        "avbrutt" => api::Shelf::Cancelled,
+        _ => api::Shelf::Active,
+    };
     let gifts = match &dev {
-        Some(dev) => api::list(&s, dev).await?,
+        Some(dev) => api::list(&s, dev, shelf).await?,
         None => Vec::new(),
+    };
+    let tabs: String = SHELVES
+        .iter()
+        .map(|(key, label)| {
+            let href = if key.is_empty() {
+                "/app".to_string()
+            } else {
+                format!("/app?vis={key}")
+            };
+            let current =
+                if *key == q.vis.as_str() || (key.is_empty() && shelf == api::Shelf::Active) {
+                    " aria-current=\"page\""
+                } else {
+                    ""
+                };
+            format!("<a href=\"{href}\"{current}>{label}</a>")
+        })
+        .collect();
+    // Settings belong to an account, which a first-time visitor doesn't have yet.
+    let settings = if dev.is_some() {
+        "<p class=\"konto\"><a href=\"/app/innstillinger\">Innstillinger</a></p>"
+    } else {
+        ""
+    };
+    let tabs = if dev.is_some() {
+        format!("<nav class=\"hyller\" aria-label=\"Gaver\">{tabs}</nav>")
+    } else {
+        String::new()
     };
     let account = if dev.as_ref().is_some_and(|d| d.signed_in) {
         "<form class=\"konto\" method=\"post\" action=\"/app/logg-ut\">Logget inn · \
@@ -220,7 +286,13 @@ async fn home(State(s): State<AppState>, headers: HeaderMap) -> Result<Response,
     };
     let mut gifts = gifts;
     gifts.sort_by_key(|g| !waiting(g)); // stable: the newest-first order stays within each group
-    let list = if gifts.is_empty() {
+    let list = if gifts.is_empty() && shelf == api::Shelf::Archive {
+        "<p class=\"hint\">Arkivet er tomt. Gaver som er åpnet og betalt, havner her, \
+         av seg selv etter en stund eller når du arkiverer dem.</p>"
+            .to_string()
+    } else if gifts.is_empty() && shelf == api::Shelf::Cancelled {
+        "<p class=\"hint\">Ingen avbrutte gaver.</p>".to_string()
+    } else if gifts.is_empty() {
         "<p class=\"hint\">Du har ingen gaver ennå. Lag en, skriv ut QR-koden og pakk den inn. \
          Når gaven åpnes, får du beskjed og sender pengene selv i Vipps.</p>"
             .to_string()
@@ -238,7 +310,10 @@ async fn home(State(s): State<AppState>, headers: HeaderMap) -> Result<Response,
                     id = esc(&g.id),
                     to = esc(&g.recipient_label),
                     amount = kroner(g.my_amount_nok),
-                    state = esc(&state_text(g)),
+                    state = match (shelf, g.sent_at) {
+                        (api::Shelf::Archive, Some(t)) => format!("Sendt {}", date(t)),
+                        _ => esc(&state_text(g)),
+                    },
                 )
             })
             .collect();
@@ -248,7 +323,7 @@ async fn home(State(s): State<AppState>, headers: HeaderMap) -> Result<Response,
         "Pengegave",
         "<span class=\"merke\">Pengegave</span>",
         &format!(
-            "<h1>Gavene dine</h1>{list}<a class=\"knapp\" href=\"/app/ny\">Lag en ny gave</a>{push}{account}"
+            "<h1>Gavene dine</h1>{tabs}{list}<a class=\"knapp\" href=\"/app/ny\">Lag en ny gave</a>{push}{account}{settings}"
         ),
     ))
 }
@@ -506,7 +581,29 @@ async fn gift(
              <button class=\"knapp fare\">Ja, avbryt gaven</button></form></details>"
         );
     }
-    Ok(page(&format!("Til {to}"), &main))
+    if g.status == "sent" && g.my_archived_at.is_none() {
+        main += &format!(
+            "<form method=\"post\" action=\"/app/gave/{id}/arkiver\">\
+             <button class=\"knapp sekundar\">Flytt til arkivet</button></form>"
+        );
+    }
+    if let Some(t) = g.my_archived_at {
+        main += &format!("<p class=\"hint\">Arkivert {}.</p>", date(t));
+    }
+    if g.status == "cancelled" || g.my_archived_at.is_some() {
+        let what = if g.status == "cancelled" && g.is_organizer {
+            "Gaven slettes for godt."
+        } else {
+            "Gaven forsvinner fra listen din. De andre giverne beholder sin."
+        };
+        main += &format!(
+            "<details><summary>Slett gaven</summary><p>{what} Det kan ikke angres.</p>\
+             <form method=\"post\" action=\"/app/gave/{id}/slett\">\
+             <button class=\"knapp fare\">Ja, slett gaven</button></form></details>"
+        );
+    }
+    let (back, back_text) = shelf_link(&g);
+    Ok(subpage(&format!("Til {to}"), back, back_text, &main))
 }
 
 async fn sent(
@@ -525,6 +622,81 @@ async fn cancel(
 ) -> ApiResult<Redirect> {
     api::cancel(&s, &dev, &id).await?;
     Ok(Redirect::to("/app"))
+}
+
+async fn archive(
+    State(s): State<AppState>,
+    dev: Device,
+    Path(id): Path<String>,
+) -> ApiResult<Redirect> {
+    api::archive(&s, &dev, &id).await?;
+    Ok(Redirect::to("/app"))
+}
+
+async fn delete(
+    State(s): State<AppState>,
+    dev: Device,
+    Path(id): Path<String>,
+) -> ApiResult<Redirect> {
+    let back = shelf_link(&api::view(&s, &dev, &id).await?).0;
+    api::delete(&s, &dev, &id).await?;
+    Ok(Redirect::to(back))
+}
+
+#[derive(Deserialize, Default)]
+struct SettingsForm {
+    #[serde(default)]
+    dager: String,
+}
+
+async fn settings(State(s): State<AppState>, dev: Device) -> ApiResult<Response> {
+    settings_page(&s, &dev, "").await
+}
+
+async fn settings_page(s: &AppState, dev: &Device, notice: &str) -> ApiResult<Response> {
+    let days = api::archive_after(s, dev)
+        .await?
+        .map(|d| d.to_string())
+        .unwrap_or_default();
+    Ok(page(
+        "Innstillinger",
+        &format!(
+            "<h1>Innstillinger</h1>{notice}\
+             <form method=\"post\" action=\"/app/innstillinger\">\
+             <label for=\"dager\">Flytt gaver til arkivet automatisk, så mange dager etter at pengene er sendt</label>\
+             <input id=\"dager\" name=\"dager\" type=\"number\" inputmode=\"numeric\" min=\"1\" max=\"3650\" value=\"{days}\">\
+             <p class=\"hint\">La feltet stå tomt for å arkivere selv. Arkiverte gaver beholdes til du sletter dem.</p>\
+             <button class=\"knapp\">Lagre</button></form>"
+        ),
+    ))
+}
+
+async fn save_settings(
+    State(s): State<AppState>,
+    dev: Device,
+    Form(f): Form<SettingsForm>,
+) -> ApiResult<Response> {
+    let days = match f.dager.trim() {
+        "" => None,
+        d => match d.parse() {
+            Ok(d) => Some(d),
+            Err(_) => {
+                return settings_page(
+                    &s,
+                    &dev,
+                    "<p class=\"feil\">Skriv et helt antall dager.</p>",
+                )
+                .await;
+            }
+        },
+    };
+    if let Err(e) = api::set_archive_after(&s, &dev, days).await {
+        return match error_box(e) {
+            Ok(b) => settings_page(&s, &dev, &b).await,
+            Err(r) => Ok(r),
+        };
+    }
+    settings_page(&s, &dev, "<p class=\"melding\" role=\"status\">Lagret.</p>").await
 }
 
 // ---------- gift card ----------
@@ -817,10 +989,10 @@ fn email_form(email: &str, error: &str) -> String {
 
 fn code_form(error: &str) -> String {
     format!(
-        "<h1>Skriv inn koden</h1><p>Vi har sendt en kode på seks sifre. Den gjelder i 15 minutter.</p>{error}\
+        "<h1>Skriv inn koden</h1><p>Vi har sendt deg en kode på åtte tegn, som ABCD-1234. Den gjelder i 15 minutter.</p>{error}\
          <form class=\"skjema\" method=\"post\" action=\"/app/logg-inn/kode\">\
-         <label>Kode<input name=\"code\" inputmode=\"numeric\" autocomplete=\"one-time-code\" \
-         pattern=\"[0-9]{{6}}\" maxlength=\"6\" required></label>\
+         <label>Kode<input name=\"code\" autocomplete=\"one-time-code\" autocapitalize=\"characters\" \
+         autocorrect=\"off\" spellcheck=\"false\" maxlength=\"12\" required></label>\
          <button class=\"knapp\">Logg inn</button></form>\
          <p class=\"hint\"><a href=\"/app/logg-inn\">Fikk du ingen e-post? Prøv igjen.</a></p>"
     )

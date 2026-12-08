@@ -61,7 +61,7 @@ Giverens kall krever `Authorization: Bearer <device_id>.<secret>`. Mottakerens k
 | `POST /api/devices` | Giver | Oppretter en enhet og returnerer bearer-nøkkelen (vises bare én gang) |
 | `PUT /api/devices/me/push` | Giver | Lagrer eller fornyer Web Push-abonnementet |
 | `GET /api/push/key` | Giver | VAPID-nøkkelen til `pushManager.subscribe` |
-| `POST /api/login` | Giver | Sender en sekssifret kode til e-posten |
+| `POST /api/login` | Giver | Sender en kode på åtte tegn til e-posten |
 | `POST /api/login/verify` | Giver | Sjekker koden og kobler enheten til kontoen |
 | `POST /api/logout` | Giver | Gir enheten en ny anonym konto |
 | `POST /api/gifts` | Giver | Lager en gave (med `spleis` for å la andre bli med) |
@@ -82,14 +82,15 @@ Giverens kall krever `Authorization: Bearer <device_id>.<secret>`. Mottakerens k
 - **Enhet:** Første innsending lager en enhet og lagrer nøkkelen i en HttpOnly-cookie (`SameSite=Lax`, to år). JSON-API-et godtar både cookien og `Authorization: Bearer`, så service workeren og native apper bruker samme API.
 - **Sider:** `/app` (dine gaver), `/app/ny`, `/app/gave/{id}` (QR, lenker, Vipps, «Jeg har sendt»), `/app/join/{join_token}`.
 - **Varsler:** Knappen spør om tillatelse i selve trykket (Safari krever det), abonnerer med VAPID-nøkkelen og sender abonnementet til `PUT /api/devices/me/push`. Service workeren henter detaljene med cookien og viser «Mormor har åpnet gaven! 1 500 kr til sammen …».
+- **Hyller:** Listen har tre faner: Aktive, Arkiv og Avbrutt. Arkivet gjelder hver giver for seg (`contribution.archived_at`); bare sendte gaver kan arkiveres, og bare arkiverte eller avbrutte kan slettes. En arrangør som sletter en avbrutt gave, sletter den helt. Sendte gaver flyttes til arkivet av seg selv `account.archive_after_days` dager etter sending (30 som standard, tomt = aldri), innstilt på `/app/innstillinger`.
 - **Gavekort:** `/app/gave/{id}/kort` viser et kort å skrive ut med mottakerens navn, hilsenen, QR-koden og motivet for anledningen. Arrangøren velger anledning, gavepapir og størrelse (A6, A5, A4) så lenge gaven ikke er åpnet; valget gjelder også mottakersiden. `kort.pdf` lager PDF-en på serveren. «Send på e-post» krever innlogging og sender bare til adressen man logget inn med, fordi vi ikke lagrer adresser: den skrives inn på nytt, og HMAC-en må stemme med kontoen.
 - **iPhone:** Web Push virker bare når appen er lagt til på Hjem-skjermen, og den har egne cookies. Logg inn i hjem-skjerm-appen med samme e-post, så kommer gavene fra Safari med.
 
 ## Innlogging
 
 - **Konto:** Gaver og andeler eies av en konto, og enheter hører til en konto. Varsler går til alle enhetene på kontoen.
-- **Kode:** `POST /api/login` sender en sekssifret kode via postbud (klyngens e-posttjeneste). Koden gjelder i 15 minutter og tåler fem feil forsøk.
-- **Grenser mot misbruk:** Én kode per enhet i minuttet og høyst fem per adresse i timen, så ingen kan oversvømme andres innboks.
+- **Kode:** `POST /api/login` sender en kode på åtte tegn (Crockford base32, «ABCD-1234») via postbud (klyngens e-posttjeneste). Koden gjelder i 15 minutter og tåler fem feil forsøk. Små bokstaver, mellomrom og bindestrek godtas, og O, I og L leses som 0 og 1.
+- **Grenser mot misbruk:** Én kode per enhet i minuttet og ti, så én hvert sjette sekund, per IP-adresse. Bevisst ingen grense eller sperre per e-postadresse: den kunne en fremmed brukt til å stenge eieren ute. I stedet er koden så sterk (32^8 ≈ 10^12 muligheter, fem forsøk per kode) at gjetting ikke nytter, og hvert forsøk koster angriperen en e-post som havner hos offeret.
 - **Adressen:** Den brukes bare til å sende koden. Databasen har `HMAC-SHA256(EMAIL_HASH_KEY, adresse)`, som finner kontoen igjen, men ikke kan gjøres om til en adresse. Derfor kan vi heller ikke sende e-post senere uten at brukeren skriver adressen på nytt.
 - **Sammenslåing:** En anonym enhet som logger inn, tar med seg gavene sine inn i kontoen. En enhet som allerede er logget inn på en annen adresse, bytter konto uten å ta med noe.
 - **Utlogging:** Enheten får en ny anonym konto, og gavene blir værende på e-postkontoen.
@@ -120,7 +121,7 @@ Varselet inneholder bare `gift_id`. Service workeren åpner `/app/gift/{id}`, og
 - **Enhetsnøkkel:** 256 bit, lagres i IndexedDB hos giveren og bare som SHA-256 på serveren.
 - **Rate limiting:** `tower-governor` per klient-IP på `/g/*`, `/api/g/*`, `/api/join/*` og `/app/join/*`: 60 i støt, så én i sekundet. IP-en kommer fra `X-Forwarded-For`, som Traefik setter selv og ikke tar imot fra klienter; uten proxy foran kan den forfalskes. Telleren er per replika.
 - **Mottakersiden:** Streng CSP (`default-src 'none'`), alt brukerinnhold HTML-escapet, ingen skript.
-- **Persondata:** Bare navn giverne skriver og meldingen. Slettes 30 dager etter `sent`, ellers etter ett år (`purge_after`; slettejobben er ikke laget ennå).
+- **Persondata:** Bare navn giverne skriver og meldingen. Avbrutte gaver slettes etter 30 dager, gaver som aldri ble sendt etter ett år (`purge_after`). Sendte gaver beholdes i arkivet til hver giver sletter sin del; gaven forsvinner med den siste. Hver replika kjører slettejobben én gang i timen; den sletter også utløpte innloggingskoder. Et push-abonnement som push-tjenesten melder borte (404/410), fjernes fra enheten.
 - **Navn:** «Vipps» brukes bare beskrivende, aldri i logo eller merkevare.
 
 ## Overgangen til Vipps
