@@ -212,7 +212,7 @@ og vi flytter aldri penger.</p>\
 <li>En enhet uten gaver og uten innlogging slettes etter 30 dager.</li>\
 <li>Innloggingskoder slettes når de går ut, etter 15 minutter.</li></ul>\
 <h2>Hvor</h2>\
-<p>Opplysningene ligger på servere hos Hetzner i EU.</p>\
+<p>Opplysningene ligger på servere hos Hetzner i Falkenstein i Tyskland.</p>\
 <h2>Grunnlag og rettigheter</h2>\
 <p>Vi behandler opplysningene for å levere tjenesten du ber om (personvernforordningen artikkel 6 nr. 1 \
 bokstav b). Du kan be om innsyn, retting og sletting. Du sletter kontoen og alle gavene dine selv under \
