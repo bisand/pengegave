@@ -183,7 +183,7 @@ selv i Vipps, og merker gaven som sendt.</li></ol>\
 <p>Flere kan gi en gave sammen. Hver giver ser bare sitt eget beløp. Summen vises først når \
 gaven er åpnet, og ingen ser hva de andre ga.</p>\
 <h2>Det Pengegave ikke gjør</h2>\
-<p>Pengegave flytter aldri penger og ser aldri kontoen din. Vi lagrer ikke telefonnummer \
+<p>Pengegave flytter aldri penger og ser aldri kontoen din. Kontoen din har ikke telefonnummer \
 eller e-postadresse. Pengegave er ikke laget av eller knyttet til Vipps.</p>";
 
 const PRIVACY: &str = "<h1>Personvern</h1>\
@@ -198,8 +198,8 @@ gavepapiret, og når gaven ble laget, åpnet og sendt.</li>\
 telefonen din for varsler. Selve varselet inneholder bare et gavenummer, ingen navn eller beløp.</li>\
 <li><strong>Innlogging.</strong> E-postadressen din lagres ikke. Vi lagrer en kodet verdi som kjenner igjen \
 kontoen, men som ikke kan gjøres om til adressen. Innloggingskoden og gavekort du ber om på e-post, \
-sendes gjennom vår egen e-posttjeneste. Den holder på adressen i opptil to døgn for å prøve på nytt hvis \
-sendingen feiler, og husker adresser som ikke kan ta imot e-post.</li>\
+sendes gjennom vår egen e-posttjeneste. Selve e-posten slettes der etter 30 dager, men tjenesten fører \
+en logg over hvilke adresser den har sendt til og om e-posten kom fram. Den loggen slettes ikke.</li>\
 <li><strong>Utseende.</strong> Velger du lyst eller mørkt utseende, huskes valget i en informasjonskapsel.</li></ul>\
 <p>Den som åpner en gave, trenger ingen konto. Vi lagrer bare når gaven ble åpnet.</p>\
 <h2>Det vi ikke gjør</h2>\
