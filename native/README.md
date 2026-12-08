@@ -72,6 +72,18 @@ xcodebuild -exportArchive -archivePath gen/apple/build/pengegave-app_iOS.xcarchi
 The upload uses the Apple account signed in to Xcode. The app record (`eu.pengegave.ios`)
 must exist in App Store Connect first. Store answers: `docs/APP_STORE.md`.
 
+## Icon
+
+`icons/app-icon.svg` is `static/ikon.svg` without rounded corners (iOS rounds them). After
+changing it, regenerate and strip the alpha channel App Store Connect rejects:
+
+```sh
+cargo tauri icon icons/app-icon.svg --ios-color "#1f2430" && rm -rf icons/android
+for f in gen/apple/Assets.xcassets/AppIcon.appiconset/*.png; do
+  sips -s format jpeg -s formatOptions 100 "$f" --out /tmp/i.jpg && sips -s format png /tmp/i.jpg --out "$f"
+done
+```
+
 ## Not done yet
 
 - Native push (APNs): the server sends Web Push only, and WKWebView in an app does not get
