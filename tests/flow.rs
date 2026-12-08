@@ -930,3 +930,165 @@ async fn gift_card_print_design_and_mail(db: PgPool) {
         StatusCode::OK
     );
 }
+
+#[sqlx::test]
+async fn purge_deletes_expired_gifts_and_codes(db: PgPool) {
+    let (app, _) = setup(db.clone());
+    let dev = device(&app, "phone").await;
+    let mut ids = vec![];
+    for to in ["Mormor", "Morfar"] {
+        let (_, g) = call(
+            &app,
+            "POST",
+            "/api/gifts",
+            Some(&dev),
+            Some(json!({"recipient_label": to, "from_label": "Ola", "amount_nok": 100, "theme": "jul"})),
+        )
+        .await;
+        ids.push(g["id"].as_str().unwrap().to_string());
+    }
+    // Cancelling shortens the keep time from a year to 30 days.
+    let (st, _) = call(
+        &app,
+        "DELETE",
+        &format!("/api/gifts/{}", ids[0]),
+        Some(&dev),
+        None,
+    )
+    .await;
+    assert!(st.is_success(), "{st}");
+
+    let now = pengegave::now();
+    assert_eq!(pengegave::purge(&db, now).await.unwrap(), 0);
+    assert_eq!(pengegave::purge(&db, now + 31 * 86400).await.unwrap(), 1);
+    let (st, _) = call(
+        &app,
+        "GET",
+        &format!("/api/gifts/{}", ids[0]),
+        Some(&dev),
+        None,
+    )
+    .await;
+    assert_eq!(st, StatusCode::NOT_FOUND);
+    assert_eq!(pengegave::purge(&db, now + 366 * 86400).await.unwrap(), 1);
+}
+
+#[sqlx::test]
+async fn archive_delete_and_auto_archive(db: PgPool) {
+    let (app, _) = setup(db.clone());
+    let new = |to: &str| {
+        format!("recipient_label={to}&from_label=Ola&amount_nok=100&theme=jul&wrapping=kraft")
+    };
+    let (_, loc, set_cookie) = form(&app, "/app/ny", None, &new("Mormor")).await;
+    let me = set_cookie.unwrap().split(';').next().unwrap().to_string();
+    let sent_id = loc.strip_prefix("/app/gave/").unwrap().to_string();
+    let (_, loc, _) = form(&app, "/app/ny", Some(&me), &new("Morfar")).await;
+    let cancelled_id = loc.strip_prefix("/app/gave/").unwrap().to_string();
+    let (_, loc, _) = form(&app, "/app/ny", Some(&me), &new("Tante")).await;
+    let auto_id = loc.strip_prefix("/app/gave/").unwrap().to_string();
+
+    // Open and pay two, cancel one.
+    for id in [&sent_id, &auto_id] {
+        let req = Request::get(format!("/api/gifts/{id}"))
+            .header(header::COOKIE, &me)
+            .body(Body::empty())
+            .unwrap();
+        let tok = serde_json::from_slice::<Value>(&send(&app, req).await.1).unwrap()["token"]
+            .as_str()
+            .unwrap()
+            .to_string();
+        call(&app, "POST", &format!("/api/g/{tok}/open"), None, None).await;
+        form(&app, &format!("/app/gave/{id}/sendt"), Some(&me), "").await;
+    }
+    form(
+        &app,
+        &format!("/app/gave/{cancelled_id}/avbryt"),
+        Some(&me),
+        "",
+    )
+    .await;
+
+    // Cancelled lives only under Avbrutt; it can't be archived, but it can be deleted.
+    let (_, active) = page(&app, "/app", Some(&me)).await;
+    assert!(active.contains("Til Mormor") && !active.contains("Til Morfar"));
+    let (_, cancelled) = page(&app, "/app?vis=avbrutt", Some(&me)).await;
+    assert!(cancelled.contains("Til Morfar") && !cancelled.contains("Til Mormor"));
+    let (st, _, _) = form(
+        &app,
+        &format!("/app/gave/{cancelled_id}/arkiver"),
+        Some(&me),
+        "",
+    )
+    .await;
+    assert_eq!(st, StatusCode::CONFLICT);
+
+    // A sent gift can't be deleted until it is archived.
+    let (st, _, _) = form(&app, &format!("/app/gave/{sent_id}/slett"), Some(&me), "").await;
+    assert_eq!(st, StatusCode::CONFLICT);
+    let (st, loc, _) = form(&app, &format!("/app/gave/{sent_id}/arkiver"), Some(&me), "").await;
+    assert_eq!((st, loc.as_str()), (StatusCode::SEE_OTHER, "/app"));
+    let (_, active) = page(&app, "/app", Some(&me)).await;
+    assert!(!active.contains("Til Mormor"));
+    let (_, archive) = page(&app, "/app?vis=arkiv", Some(&me)).await;
+    assert!(archive.contains("Til Mormor"));
+
+    // The purge leaves sent gifts alone; it only takes the cancelled one after 30 days.
+    let now = pengegave::now();
+    assert_eq!(pengegave::purge(&db, now + 400 * 86400).await.unwrap(), 1);
+    assert!(
+        page(&app, "/app?vis=arkiv", Some(&me))
+            .await
+            .1
+            .contains("Til Mormor")
+    );
+
+    // Auto-archive follows the account's setting; off means never.
+    let (st, _, _) = form(&app, "/app/innstillinger", Some(&me), "dager=0").await;
+    assert_eq!(st, StatusCode::OK, "0 is refused on the page");
+    form(&app, "/app/innstillinger", Some(&me), "dager=").await;
+    assert_eq!(
+        pengegave::auto_archive(&db, now + 400 * 86400)
+            .await
+            .unwrap(),
+        0
+    );
+    form(&app, "/app/innstillinger", Some(&me), "dager=7").await;
+    assert!(
+        page(&app, "/app/innstillinger", Some(&me))
+            .await
+            .1
+            .contains("value=\"7\"")
+    );
+    assert_eq!(
+        pengegave::auto_archive(&db, now + 6 * 86400).await.unwrap(),
+        0
+    );
+    assert_eq!(
+        pengegave::auto_archive(&db, now + 8 * 86400).await.unwrap(),
+        1
+    );
+    assert!(
+        page(&app, "/app?vis=arkiv", Some(&me))
+            .await
+            .1
+            .contains("Til Tante")
+    );
+
+    // Deleting from the archive removes it for good.
+    let (st, loc, _) = form(&app, &format!("/app/gave/{sent_id}/slett"), Some(&me), "").await;
+    assert_eq!(
+        (st, loc.as_str()),
+        (StatusCode::SEE_OTHER, "/app?vis=arkiv")
+    );
+    assert_eq!(
+        page(&app, &format!("/app/gave/{sent_id}"), Some(&me))
+            .await
+            .0,
+        StatusCode::NOT_FOUND
+    );
+    let left: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM gift")
+        .fetch_one(&db)
+        .await
+        .unwrap();
+    assert_eq!(left, 1, "only Tante's gift is left");
+}

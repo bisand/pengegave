@@ -450,6 +450,9 @@ body.app{background:var(--papp);color:var(--blekk);
 .rad.venter .rad-tekst small{color:var(--band);font-weight:700}
 .rad-belop{font-weight:700;font-variant-numeric:tabular-nums;white-space:nowrap}
 .konto{margin-top:28px;color:var(--dempet)}
+.hyller{display:flex;gap:6px;margin:0 0 14px;overflow-x:auto}
+.hyller a{padding:8px 14px;border-radius:999px;color:var(--dempet);text-decoration:none;font-weight:600}
+.hyller a[aria-current]{background:var(--lapp);color:var(--blekk)}
 .lenke{all:unset;color:var(--blekk);text-decoration:underline;cursor:pointer}
 
 /* forms */

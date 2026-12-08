@@ -281,6 +281,8 @@ pub struct GiftView {
     pub from_label: String,
     pub my_amount_nok: i64,
     pub my_sent_at: Option<i64>,
+    /// When this giver moved it to their archive.
+    pub my_archived_at: Option<i64>,
     pub givers: i64,
     /// Only once the gift is opened. Nobody ever sees another giver's share.
     pub total_nok: Option<i64>,
@@ -297,6 +299,7 @@ pub struct GiftView {
 const VIEW: &str = "SELECT g.id, g.recipient_label, g.message, g.theme, g.wrapping, g.unlock_at, \
      g.status, g.opened_at, g.sent_at, g.created_at, g.account_id = c.account_id AS is_organizer, \
      c.from_label, c.amount_nok AS my_amount_nok, c.sent_at AS my_sent_at, \
+     c.archived_at AS my_archived_at, \
      (SELECT COUNT(*) FROM contribution x WHERE x.gift_id = g.id) AS givers, \
      CASE WHEN g.status IN ('opened', 'sent') THEN \
        (SELECT SUM(x.amount_nok)::BIGINT FROM contribution x WHERE x.gift_id = g.id) END AS total_nok, \
@@ -422,18 +425,33 @@ pub async fn create(s: &AppState, dev: &Device, g: NewGift) -> ApiResult<GiftVie
 
 /// Every gift this device organizes or has joined.
 async fn list_gifts(State(s): State<AppState>, dev: Device) -> ApiResult<Json<Vec<GiftView>>> {
-    Ok(Json(list(&s, &dev).await?))
+    Ok(Json(list(&s, &dev, Shelf::All).await?))
 }
 
-pub async fn list(s: &AppState, dev: &Device) -> ApiResult<Vec<GiftView>> {
+/// Which of a giver's gifts to list.
+#[derive(Clone, Copy, PartialEq)]
+pub enum Shelf {
+    All,
+    Active,
+    Archive,
+    Cancelled,
+}
+
+pub async fn list(s: &AppState, dev: &Device, shelf: Shelf) -> ApiResult<Vec<GiftView>> {
+    let filter = match shelf {
+        Shelf::All => "ORDER BY g.created_at DESC",
+        Shelf::Active => {
+            "WHERE g.status <> 'cancelled' AND c.archived_at IS NULL ORDER BY g.created_at DESC"
+        }
+        Shelf::Archive => "WHERE c.archived_at IS NOT NULL ORDER BY g.sent_at DESC",
+        Shelf::Cancelled => "WHERE g.status = 'cancelled' ORDER BY g.created_at DESC",
+    };
     // shortcut: newest 200 only, add paging when a device has more.
-    Ok(
-        sqlx::query_as(&format!("{VIEW} ORDER BY g.created_at DESC LIMIT 200"))
-            .bind(&dev.account_id)
-            .bind(&s.base_url)
-            .fetch_all(&s.db)
-            .await?,
-    )
+    Ok(sqlx::query_as(&format!("{VIEW} {filter} LIMIT 200"))
+        .bind(&dev.account_id)
+        .bind(&s.base_url)
+        .fetch_all(&s.db)
+        .await?)
 }
 
 async fn get_gift(
@@ -490,13 +508,12 @@ pub async fn send_share(s: &AppState, dev: &Device, id: &str) -> ApiResult<GiftV
         };
     }
     let all_sent: Option<String> = sqlx::query_scalar(
-        "UPDATE gift SET status = 'sent', sent_at = $1, purge_after = $2 \
-         WHERE id = $3 AND status IN ('created', 'opened') \
-         AND NOT EXISTS (SELECT 1 FROM contribution WHERE gift_id = $3 AND sent_at IS NULL) \
+        "UPDATE gift SET status = 'sent', sent_at = $1 \
+         WHERE id = $2 AND status IN ('created', 'opened') \
+         AND NOT EXISTS (SELECT 1 FROM contribution WHERE gift_id = $2 AND sent_at IS NULL) \
          RETURNING token",
     )
     .bind(t)
-    .bind(t + 30 * DAY)
     .bind(id)
     .fetch_optional(&s.db)
     .await?;
@@ -557,11 +574,12 @@ pub async fn set_design(
 
 pub async fn cancel(s: &AppState, dev: &Device, id: &str) -> ApiResult<()> {
     let done = sqlx::query(
-        "UPDATE gift SET status = 'cancelled' \
+        "UPDATE gift SET status = 'cancelled', purge_after = $3 \
          WHERE id = $1 AND account_id = $2 AND status IN ('created', 'opened')",
     )
     .bind(id)
     .bind(&dev.account_id)
+    .bind(crate::now() + 30 * DAY)
     .execute(&s.db)
     .await?;
     if done.rows_affected() == 0 {
@@ -570,6 +588,83 @@ pub async fn cancel(s: &AppState, dev: &Device, id: &str) -> ApiResult<()> {
         }
         return Err(ApiError::Conflict("gift is already sent or cancelled"));
     }
+    Ok(())
+}
+
+/// Moves a sent gift to the caller's archive. Archiving twice is fine.
+pub async fn archive(s: &AppState, dev: &Device, id: &str) -> ApiResult<()> {
+    sqlx::query(
+        "UPDATE contribution c SET archived_at = $3 FROM gift g \
+         WHERE c.gift_id = $1 AND c.account_id = $2 AND g.id = c.gift_id \
+         AND g.status = 'sent' AND c.archived_at IS NULL",
+    )
+    .bind(id)
+    .bind(&dev.account_id)
+    .bind(now())
+    .execute(&s.db)
+    .await?;
+    let v = view(s, dev, id).await?;
+    if v.my_archived_at.is_none() {
+        return Err(ApiError::Conflict("only sent gifts can be archived"));
+    }
+    Ok(())
+}
+
+/// Deletes a cancelled gift, or the caller's share of an archived one. A cancelled gift
+/// goes entirely when its organizer deletes it; otherwise the gift goes with its last share.
+pub async fn delete(s: &AppState, dev: &Device, id: &str) -> ApiResult<()> {
+    let v = view(s, dev, id).await?;
+    let mut tx = s.db.begin().await?;
+    if v.status == "cancelled" && v.is_organizer {
+        sqlx::query("DELETE FROM gift WHERE id = $1 AND account_id = $2 AND status = 'cancelled'")
+            .bind(id)
+            .bind(&dev.account_id)
+            .execute(&mut *tx)
+            .await?;
+    } else {
+        let done = sqlx::query(
+            "DELETE FROM contribution c USING gift g \
+             WHERE c.gift_id = $1 AND c.account_id = $2 AND g.id = c.gift_id \
+             AND (g.status = 'cancelled' OR c.archived_at IS NOT NULL)",
+        )
+        .bind(id)
+        .bind(&dev.account_id)
+        .execute(&mut *tx)
+        .await?;
+        if done.rows_affected() == 0 {
+            return Err(ApiError::Conflict("archive or cancel the gift first"));
+        }
+        sqlx::query(
+            "DELETE FROM gift WHERE id = $1 \
+             AND NOT EXISTS (SELECT 1 FROM contribution WHERE gift_id = $1)",
+        )
+        .bind(id)
+        .execute(&mut *tx)
+        .await?;
+    }
+    tx.commit().await?;
+    Ok(())
+}
+
+/// Days after sending before a gift moves to the archive by itself; `None` = never.
+pub async fn archive_after(s: &AppState, dev: &Device) -> ApiResult<Option<i32>> {
+    Ok(
+        sqlx::query_scalar("SELECT archive_after_days FROM account WHERE id = $1")
+            .bind(&dev.account_id)
+            .fetch_one(&s.db)
+            .await?,
+    )
+}
+
+pub async fn set_archive_after(s: &AppState, dev: &Device, days: Option<i32>) -> ApiResult<()> {
+    if days.is_some_and(|d| !(1..=3650).contains(&d)) {
+        return Err(ApiError::BadRequest("days must be 1 to 3650"));
+    }
+    sqlx::query("UPDATE account SET archive_after_days = $2 WHERE id = $1")
+        .bind(&dev.account_id)
+        .bind(days)
+        .execute(&s.db)
+        .await?;
     Ok(())
 }
 

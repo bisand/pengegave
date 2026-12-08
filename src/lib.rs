@@ -127,6 +127,36 @@ pub async fn migrate(db: &PgPool) -> Result<(), sqlx::migrate::MigrateError> {
     sqlx::migrate!("./migrations").run(db).await
 }
 
+/// Deletes unsent gifts past `purge_after` (contributions cascade) and expired login
+/// codes. Sent gifts stay until their givers delete them from the archive.
+/// Idempotent, so every replica may run it. Returns the number of gifts deleted.
+pub async fn purge(db: &PgPool, now: i64) -> Result<u64, sqlx::Error> {
+    let gifts = sqlx::query("DELETE FROM gift WHERE purge_after < $1 AND status <> 'sent'")
+        .bind(now)
+        .execute(db)
+        .await?
+        .rows_affected();
+    sqlx::query("DELETE FROM login_code WHERE expires_at < $1")
+        .bind(now)
+        .execute(db)
+        .await?;
+    Ok(gifts)
+}
+
+/// Moves sent gifts to each giver's archive once their `archive_after_days` have passed.
+pub async fn auto_archive(db: &PgPool, now: i64) -> Result<u64, sqlx::Error> {
+    Ok(sqlx::query(
+        "UPDATE contribution c SET archived_at = $1 FROM gift g, account a \
+         WHERE g.id = c.gift_id AND a.id = c.account_id AND c.archived_at IS NULL \
+         AND g.status = 'sent' AND a.archive_after_days IS NOT NULL \
+         AND g.sent_at + a.archive_after_days * 86400 < $1",
+    )
+    .bind(now)
+    .execute(db)
+    .await?
+    .rows_affected())
+}
+
 pub fn now() -> i64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
