@@ -31,10 +31,10 @@ everything else to `/usr/bin/xcrun`. The app targets iOS 16, so it runs on the o
 
 | What | Where |
 | --- | --- |
-| Apple Team ID (10 characters, developer.apple.com → Membership) | `"bundle": { "iOS": { "developmentTeam": "XXXXXXXXXX" } }` in `tauri.conf.json`, or `APPLE_DEVELOPMENT_TEAM` when building |
+| Apple Team ID | `5SX2347529`, set as `bundle.iOS.developmentTeam` in `tauri.conf.json` |
 | Bundle id | `identifier` in `tauri.conf.json`, now `eu.pengegave.ios`. Register it at developer.apple.com with the **Associated Domains** capability |
 | Signing | Xcode → Settings → Accounts: sign in with the team. Automatic signing is enough for device testing |
-| AASA on the server | `APPLE_APP_ID=<TeamID>.eu.pengegave.ios` in the server's env (deploy). Unset, `/.well-known/apple-app-site-association` answers 404 and Universal Links stay off |
+| AASA on the server | `APPLE_APP_ID=5SX2347529.eu.pengegave.ios`, set in `deploy/app.yaml`. Unset, `/.well-known/apple-app-site-association` answers 404 and Universal Links stay off |
 
 Apple's CDN caches the AASA file; after deploying, check
 `https://app-site-association.cdn-apple.com/a/v1/pengegave.eu`. During development you can put
