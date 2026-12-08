@@ -214,12 +214,12 @@ pub(crate) fn kroner(n: i64) -> String {
 
 // ---------- assets ----------
 
-/// Libertinus Serif (OFL, static/fonts/OFL.txt): the card's typeface, on the page too.
+/// Fraunces 72pt Soft (OFL, static/fonts/OFL.txt): the card's typeface, on the page too.
 async fn font(Path(file): Path<String>) -> Response {
     let bytes = match file.as_str() {
-        "LibertinusSerif-Regular.otf" => crate::design::FONT_REGULAR,
-        "LibertinusSerif-Italic.otf" => crate::design::FONT_ITALIC,
-        "LibertinusSerif-Semibold.otf" => crate::design::FONT_SEMIBOLD,
+        "Fraunces72ptSoft-Regular.otf" => crate::design::FONT_REGULAR,
+        "Fraunces72ptSoft-Italic.otf" => crate::design::FONT_ITALIC,
+        "Fraunces72ptSoft-SemiBold.otf" => crate::design::FONT_SEMIBOLD,
         _ => return StatusCode::NOT_FOUND.into_response(),
     };
     (
@@ -349,18 +349,18 @@ async fn chime() -> impl IntoResponse {
 }
 
 const BASE_CSS: &str = r#"
-@font-face{font-family:"Libertinus Serif";src:url(/fonts/LibertinusSerif-Regular.otf) format("opentype");font-display:swap}
-@font-face{font-family:"Libertinus Serif";font-style:italic;src:url(/fonts/LibertinusSerif-Italic.otf) format("opentype");font-display:swap}
-@font-face{font-family:"Libertinus Serif";font-weight:600;src:url(/fonts/LibertinusSerif-Semibold.otf) format("opentype");font-display:swap}
+@font-face{font-family:"Fraunces 72pt Soft";src:url(/fonts/Fraunces72ptSoft-Regular.otf) format("opentype");font-display:swap}
+@font-face{font-family:"Fraunces 72pt Soft";font-style:italic;src:url(/fonts/Fraunces72ptSoft-Italic.otf) format("opentype");font-display:swap}
+@font-face{font-family:"Fraunces 72pt Soft";font-weight:600;src:url(/fonts/Fraunces72ptSoft-SemiBold.otf) format("opentype");font-display:swap}
 *{box-sizing:border-box}
 html,body{margin:0;min-height:100%}
 body{min-height:100vh;font:17px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;color:var(--fg);
  background:radial-gradient(circle at 50% 30%,color-mix(in srgb,var(--bg) 80%,#fff) 0,var(--bg) 70%);overflow-x:hidden}
 main{max-width:420px;margin:0 auto;padding:32px 20px 48px;text-align:center}
-h1{font:600 2rem/1.15 "Libertinus Serif",Georgia,serif;margin:.2em 0 .4em}
+h1{font:600 2rem/1.15 "Fraunces 72pt Soft",Georgia,serif;margin:.2em 0 .4em}
 .motiv{display:block;margin:0 auto;width:80px;height:80px}
 .kort .motiv{width:56px;height:56px;margin-bottom:4px}
-.fra,blockquote{font-family:"Libertinus Serif",Georgia,serif}
+.fra,blockquote{font-family:"Fraunces 72pt Soft",Georgia,serif}
 .hint{opacity:.85}
 
 
@@ -410,78 +410,97 @@ blockquote{margin:0;padding:12px 16px;border-radius:12px;background:#f4f1ec;font
 .sendt{margin:1em 0 0;font-weight:600}
 
 /* giver app: docs/DESIGN.md */
-.app{--blekk:#1c2541;--papp:#e8ecf3;--lapp:#fff;--band:#c8102e;--gronn:#21785a;--dempet:#56607a;
- --fg:var(--blekk);--bg:var(--papp);--aksent:var(--blekk);color-scheme:light dark}
-@media (prefers-color-scheme:dark){.app{--blekk:#eef1f8;--papp:#121829;--lapp:#1d2540;--band:#ff5a6e;--gronn:#5fd3a6;--dempet:#9aa4bf}}
+/* A violet present on a neutral page: white gift tags, plum ink, violet ribbon, tangerine for
+   "needs you". Dark is a violet night. utseende-lys/-mork override the phone's setting. */
+.app{--blekk:#2b1338;--papp:#f6f4fa;--lapp:#fff;--band:#5b2ee6;--knapptekst:#fff;--sol:#ff7a2f;--gronn:#0b7a5d;--dempet:#6e5a78;color-scheme:light;--fg:var(--blekk);--bg:var(--papp);--aksent:var(--band)}
+@media (prefers-color-scheme:dark){.app:not(.utseende-lys){--blekk:#fff6e0;--papp:#1a1230;--lapp:#2a2048;--band:#a98bff;--knapptekst:#1a1230;--sol:#ff9a5a;--gronn:#3ddbb0;--dempet:#b8a9d9;color-scheme:dark}}
+.app.utseende-mork{--blekk:#fff6e0;--papp:#1a1230;--lapp:#2a2048;--band:#a98bff;--knapptekst:#1a1230;--sol:#ff9a5a;--gronn:#3ddbb0;--dempet:#b8a9d9;color-scheme:dark}
 body.app{background:var(--papp);color:var(--blekk);
  padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left)}
 .app main{max-width:480px;padding:8px 20px 56px;text-align:left}
-.app h1,.app h2,.sum,.merke{font-family:ui-rounded,"SF Pro Rounded",system-ui,sans-serif}
-.app h1{font-size:1.75rem;line-height:1.15;margin:.2em 0 .5em}
-.app h2{font-size:1.2rem;margin:1.6em 0 .4em}
+.app h1,.app h2,.sum,.merke,.rad-tekst strong{font-family:"Fraunces 72pt Soft",Georgia,serif}
+.app h1{font-size:2.1rem;font-weight:600;line-height:1.1;margin:.25em 0 .5em}
+.app h2{font-size:1.4rem;font-weight:600;margin:1.6em 0 .4em}
 .app a{color:inherit}
 .dempet,.hint{color:var(--dempet);opacity:1}
 
 .topp{display:flex;align-items:center;min-height:52px;margin:0 -4px 8px}
-.merke{font-weight:800;font-size:1.1rem}
+.merke{font-weight:600;font-size:1.35rem;color:var(--band)}
 .skann{margin-left:auto;display:inline-flex;align-items:center;min-height:48px;padding:0 4px;font-weight:600;text-decoration:none}
+
+/* the one loud thing: the home screen is a wrapped present with a lid, one ribbon and a bow,
+   the title on its tag. One ribbon, never a cross: a cross on a coloured field reads as a flag. */
+.pakkehode{position:relative;min-height:176px;margin:30px 0 18px;padding:58px 18px 22px;border-radius:8px 8px 20px 20px;
+ background:var(--band);box-shadow:0 10px 24px color-mix(in srgb,var(--band) 30%,transparent)}
+.pakkehode::after{content:"";position:absolute;left:-6px;right:-6px;top:0;height:40px;border-radius:8px;
+ background:color-mix(in srgb,var(--band) 82%,#000);box-shadow:0 4px 0 color-mix(in srgb,var(--band) 60%,#000)}
+.pakkehode::before{content:"";position:absolute;top:0;bottom:0;right:40px;width:22px;background:linear-gradient(90deg,#c08a2e,#f6d98a 45%,#d9a948);z-index:1}
+/* the bow, centred on the ribbon; bow and ribbon are gold in both looks */
+.sloyfe-hode{position:absolute;right:-19px;top:-42px;width:140px;height:93px;z-index:2;overflow:visible}
+.sloyfe-hode{filter:drop-shadow(0 2px 2px rgb(0 0 0/.25))}
+.pakkehode .lapp-kort{z-index:3;max-width:82%}
+.pakkehode h1{margin:0;white-space:nowrap}
 .tilbake{display:inline-flex;align-items:center;gap:6px;min-height:48px;padding:0 4px;font-weight:600;text-decoration:none}
 .tilbake::before{content:"";width:10px;height:10px;border:solid currentColor;border-width:0 0 2.5px 2.5px;transform:rotate(45deg);margin-right:2px}
 
 .knapp{display:block;width:100%;min-height:52px;margin:10px 0;padding:14px 18px;border:0;border-radius:14px;
- background:var(--blekk);color:var(--papp);font:inherit;font-weight:700;text-align:center;text-decoration:none;cursor:pointer}
-.app a.knapp{color:var(--papp)}
-.knapp.sekundar,.app a.knapp.sekundar{background:var(--lapp);color:var(--blekk);box-shadow:inset 0 0 0 2px var(--blekk)}
-.knapp.fare{background:#b4232c;color:#fff}
+ background:var(--band);color:var(--knapptekst);font:inherit;font-weight:700;text-align:center;text-decoration:none;cursor:pointer;
+ box-shadow:0 4px 0 color-mix(in srgb,var(--band) 55%,#000)}
+.app a.knapp{color:var(--knapptekst)}
+.knapp.sekundar,.app a.knapp.sekundar{background:var(--lapp);color:var(--blekk);box-shadow:inset 0 0 0 2px var(--band)}
+.knapp.fare{background:#b3202a;color:#fff;box-shadow:none}
 .knapp:active{transform:scale(.98)}
 [hidden]{display:none!important}
-.knapp:focus-visible,.app a:focus-visible,input:focus-visible,textarea:focus-visible,summary:focus-visible{outline:3px solid var(--band);outline-offset:3px}
+.knapp:focus-visible,.app a:focus-visible,input:focus-visible,textarea:focus-visible,summary:focus-visible{outline:3px solid var(--sol);outline-offset:3px}
 
 /* the gift tag on the gift's own paper */
 .lapp{position:relative;padding:28px 18px 22px;border-radius:20px;background:var(--papir);overflow:hidden}
 .lapp::before{content:"";position:absolute;top:0;bottom:0;right:44px;width:22px;background:var(--band);opacity:.95}
 .lapp-kort{position:relative;max-width:78%;padding:16px 18px 14px 34px;border-radius:6px 14px 14px 6px;
- background:#fffdf9;color:#1c2541;box-shadow:0 10px 24px rgba(0,0,0,.25);transform:rotate(-1.5deg)}
+ background:#fffdf9;color:#2b1338;box-shadow:0 10px 24px rgba(43,19,56,.3);transform:rotate(-1.5deg)}
 .lapp-kort::before{content:"";position:absolute;left:12px;top:50%;width:10px;height:10px;margin-top:-5px;border-radius:50%;
  background:var(--papp);box-shadow:inset 0 0 0 2px rgba(0,0,0,.25)}
-.lapp-kort h1{margin:0;font-size:1.6rem;color:#1c2541}
-.lapp-kort p{margin:.15em 0 0;color:#56607a}
+.lapp-kort h1{margin:0;font-size:1.8rem;color:#2b1338}
+.lapp-kort p{margin:.15em 0 0;color:#6e5a78;font-family:"Fraunces 72pt Soft",Georgia,serif;font-style:italic;font-size:1.1rem}
 
 .status{display:inline-flex;align-items:center;gap:8px;margin:20px 0 4px;padding:6px 14px;border-radius:999px;
  background:var(--lapp);font-weight:600;font-size:.95rem}
 .status::before{content:"";width:9px;height:9px;border-radius:50%;background:var(--dempet)}
-.status.venter::before{background:var(--band)}
+.status.venter{background:var(--sol);color:#2b1338}
+.status.venter::before{background:#2b1338}
 .status.ferdig{color:var(--gronn)}
 .status.ferdig::before{background:var(--gronn)}
-.sum{margin:.1em 0 0;font-size:2.6rem;font-weight:800;line-height:1.1;font-variant-numeric:tabular-nums}
+.sum{margin:.1em 0 0;font-size:3rem;font-weight:600;line-height:1.1;font-variant-numeric:lining-nums tabular-nums}
 .sum+.dempet{margin-top:.2em}
 
 .steg{list-style:none;counter-reset:steg;margin:24px 0 8px;padding:0}
 .steg li{counter-increment:steg;position:relative;padding:0 0 18px 46px}
 .steg li::before{content:counter(steg);position:absolute;left:0;top:0;width:32px;height:32px;border-radius:50%;
- display:grid;place-items:center;background:var(--blekk);color:var(--papp);font-weight:700;font-size:.95rem}
-.steg li:not(:last-child)::after{content:"";position:absolute;left:15px;top:38px;bottom:4px;width:2px;background:color-mix(in srgb,var(--blekk) 20%,transparent)}
+ display:grid;place-items:center;background:var(--band);color:var(--knapptekst);font-weight:700;font-size:.95rem}
+.steg li:not(:last-child)::after{content:"";position:absolute;left:15px;top:38px;bottom:4px;width:2px;background:color-mix(in srgb,var(--band) 35%,transparent)}
 .steg p{margin:4px 0 0;font-weight:600}
 .steg .knapp{margin:10px 0 0}
-.hilsen{margin:20px 0;padding:14px 16px;border-radius:14px;background:var(--lapp);color:var(--blekk);font-style:italic;white-space:pre-line}
+.hilsen{margin:20px 0;padding:14px 16px;border-radius:14px;background:var(--lapp);color:var(--blekk);font:italic 1.15rem/1.45 "Fraunces 72pt Soft",Georgia,serif;white-space:pre-line}
 
 /* the list */
 .liste{list-style:none;padding:0;margin:8px 0 20px}
 .rad{display:flex;align-items:center;gap:14px;min-height:72px;padding:12px 14px;margin-bottom:8px;border-radius:16px;
- background:var(--lapp);text-decoration:none}
+ background:var(--lapp);text-decoration:none;box-shadow:0 2px 0 color-mix(in srgb,var(--blekk) 10%,transparent)}
+.rad.venter{box-shadow:inset 0 0 0 3px var(--sol)}
 .pakke{flex:none;position:relative;width:40px;height:34px;margin-top:6px;border-radius:6px;background:var(--papir)}
 .pakke::before{content:"";position:absolute;left:17px;top:0;bottom:0;width:6px;background:var(--band)}
 .pakke::after{content:"";position:absolute;left:9px;top:-9px;width:22px;height:10px;border-radius:50%;
  box-shadow:inset 0 0 0 3.5px var(--band)}
 .rad-tekst{flex:1;min-width:0}
-.rad-tekst strong{display:block;font-size:1.05rem}
+.rad-tekst strong{display:block;font-size:1.25rem;font-weight:600}
 .rad-tekst small{display:block;color:var(--dempet);font-size:.9rem}
-.rad.venter .rad-tekst small{color:var(--band);font-weight:700}
+.rad.venter .rad-tekst small{color:var(--blekk);font-weight:700}
+.rad.venter .rad-tekst small::before{content:"";display:inline-block;width:9px;height:9px;margin-right:6px;border-radius:50%;background:var(--sol)}
 .rad-belop{font-weight:700;font-variant-numeric:tabular-nums;white-space:nowrap}
 .konto{margin-top:28px;color:var(--dempet)}
 .hyller{display:flex;gap:6px;margin:0 0 14px;overflow-x:auto}
 .hyller a{padding:8px 14px;border-radius:999px;color:var(--dempet);text-decoration:none;font-weight:600}
-.hyller a[aria-current]{background:var(--lapp);color:var(--blekk)}
+.hyller a[aria-current]{background:var(--blekk);color:var(--papp)}
 .lenke{all:unset;color:var(--blekk);text-decoration:underline;cursor:pointer}
 
 /* forms */
@@ -492,7 +511,8 @@ body.app{background:var(--papp);color:var(--blekk);
 .skjema legend{font-weight:600;margin-bottom:8px}
 .valg{display:flex;flex-wrap:wrap;gap:8px}
 .valg label{margin:0;font-weight:500;display:flex;align-items:center;gap:8px;min-height:44px;padding:8px 14px;border-radius:999px;background:var(--lapp)}
-.valg label:has(:checked){box-shadow:inset 0 0 0 2px var(--blekk)}
+.valg label:has(:checked){box-shadow:inset 0 0 0 2px var(--band)}
+.valg input{accent-color:var(--band)}
 .prove{display:inline-block;width:22px;height:22px;border-radius:5px;background:var(--papir);box-shadow:inset 0 0 0 1px rgba(0,0,0,.2)}
 details{margin:20px 0;padding:14px 16px;border-radius:14px;background:var(--lapp)}
 summary{cursor:pointer;font-weight:600;min-height:28px}
@@ -501,7 +521,7 @@ summary{cursor:pointer;font-weight:600;min-height:28px}
 .del{display:block;font-weight:600}
 .kort-forhand{margin:8px 0 4px}
 .kort-forhand svg{display:block;width:100%;max-width:340px;height:auto;margin:0 auto;border-radius:4px;box-shadow:0 12px 30px rgba(0,0,0,.22)}
-.melding{padding:12px 16px;border-radius:14px;background:var(--gronn);color:var(--papp);font-weight:600}
+.melding{padding:12px 16px;border-radius:14px;background:var(--gronn);color:var(--lapp);font-weight:600}
 
 @media (prefers-reduced-motion:reduce){
  *,*::before,*::after{animation-duration:1ms!important;animation-delay:0s!important;animation-iteration-count:1!important}

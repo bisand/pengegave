@@ -25,10 +25,45 @@ const CSP: &str = "default-src 'none'; style-src 'self'; img-src 'self'; font-sr
                    'wasm-unsafe-eval'; connect-src 'self'; manifest-src 'self'; worker-src 'self'; \
                    form-action 'self'; frame-ancestors 'none'; base-uri 'none'";
 const HEAD: &str = "<link rel=\"manifest\" href=\"/manifest.webmanifest\">\
-                    <meta name=\"theme-color\" content=\"#e8ecf3\" media=\"(prefers-color-scheme: light)\">\
-                    <meta name=\"theme-color\" content=\"#121829\" media=\"(prefers-color-scheme: dark)\">\
                     <link rel=\"icon\" href=\"/ikon.svg\">\
                     <script type=\"module\" src=\"/boot.js\"></script>";
+/// Page background, light and dark (`--papp` in the CSS), for the browser and status bar.
+const BG_LIGHT: &str = "#f6f4fa";
+const BG_DARK: &str = "#1a1230";
+
+/// The bow on the home present, in gold: boxy loops with a fold across them, a small knot
+/// and thin tails. Drawn as the left half, mirrored for the right.
+const BOW: &str = "<svg class=\"sloyfe-hode\" viewBox=\"0 0 120 80\" aria-hidden=\"true\">\
+<defs><linearGradient id=\"sloyfe-gull\" x1=\"0\" y1=\"8\" x2=\"0\" y2=\"74\" gradientUnits=\"userSpaceOnUse\"><stop offset=\"0\" stop-color=\"#fbe6a2\"/><stop offset=\".45\" stop-color=\"#e6b85a\"/><stop offset=\"1\" stop-color=\"#c08a2e\"/></linearGradient><linearGradient id=\"sloyfe-mork\" x1=\"0\" y1=\"8\" x2=\"0\" y2=\"74\" gradientUnits=\"userSpaceOnUse\"><stop offset=\"0\" stop-color=\"#b88a35\"/><stop offset=\"1\" stop-color=\"#7e5718\"/></linearGradient></defs>\
+<g><path fill=\"url(#sloyfe-mork)\" d=\"M55 36C51 51 43 64 31 76l8 2C50 66 57 51 61 37z\"/><path fill=\"url(#sloyfe-gull)\" d=\"M55 36C50 50 42 63 31 76l5 0C47 64 54 50 58 37z\"/><path fill=\"url(#sloyfe-gull)\" d=\"M57 25C46 14 30 5 19 5 11 5 8 13 8 27s3 22 11 22c10 0 26-6 38-14z\"/><path fill=\"url(#sloyfe-mork)\" d=\"M57 27C45 24 31 21 18 22c-2 4-2 10 0 13 13 0 27-1 39-4z\"/><path fill=\"url(#sloyfe-gull)\" d=\"M57 29c-13-1-26-1-38 0 12 1 26 2 38 1z\"/><path fill=\"#fff\" opacity=\".45\" d=\"M50 18C40 12 28 8 20 8c-5 0-8 3-9 9 3-4 6-6 10-6 9 0 19 3 29 7z\"/></g>\
+<g transform=\"translate(120 0) scale(-1 1)\"><path fill=\"url(#sloyfe-mork)\" d=\"M55 36C51 51 43 64 31 76l8 2C50 66 57 51 61 37z\"/><path fill=\"url(#sloyfe-gull)\" d=\"M55 36C50 50 42 63 31 76l5 0C47 64 54 50 58 37z\"/><path fill=\"url(#sloyfe-gull)\" d=\"M57 25C46 14 30 5 19 5 11 5 8 13 8 27s3 22 11 22c10 0 26-6 38-14z\"/><path fill=\"url(#sloyfe-mork)\" d=\"M57 27C45 24 31 21 18 22c-2 4-2 10 0 13 13 0 27-1 39-4z\"/><path fill=\"url(#sloyfe-gull)\" d=\"M57 29c-13-1-26-1-38 0 12 1 26 2 38 1z\"/><path fill=\"#fff\" opacity=\".45\" d=\"M50 18C40 12 28 8 20 8c-5 0-8 3-9 9 3-4 6-6 10-6 9 0 19 3 29 7z\"/></g>\
+<rect fill=\"url(#sloyfe-mork)\" x=\"52\" y=\"21\" width=\"16\" height=\"18\" rx=\"5\"/><rect fill=\"url(#sloyfe-gull)\" x=\"54\" y=\"21\" width=\"12\" height=\"17\" rx=\"4\"/></svg>";
+
+/// The device's chosen look: "auto" (follow the phone), "lys" or "mork". A cookie, so it
+/// needs no account and no script.
+const LOOK_COOKIE: &str = "pg_utseende";
+
+tokio::task_local! {
+    static LOOK: &'static str;
+}
+
+/// Reads the look cookie once per request, for [`shell`] to use.
+async fn look_scope(req: axum::extract::Request, next: axum::middleware::Next) -> Response {
+    let look = req
+        .headers()
+        .get_all(header::COOKIE)
+        .iter()
+        .filter_map(|v| v.to_str().ok())
+        .flat_map(|v| v.split(';'))
+        .find_map(|c| c.trim().strip_prefix(LOOK_COOKIE)?.strip_prefix('='))
+        .and_then(|v| ["lys", "mork"].into_iter().find(|l| *l == v))
+        .unwrap_or("auto");
+    LOOK.scope(look, next.run(req)).await
+}
+
+fn look() -> &'static str {
+    LOOK.try_with(|l| *l).unwrap_or("auto")
+}
 
 pub fn router(limit: &crate::Limit, login: &crate::Limit) -> Router<AppState> {
     Router::new()
@@ -78,6 +113,7 @@ pub fn router(limit: &crate::Limit, login: &crate::Limit) -> Router<AppState> {
                 .route("/app/logg-inn", axum::routing::post(login_start))
                 .route_layer(login.clone()),
         )
+        .layer(axum::middleware::from_fn(look_scope))
 }
 
 // ---------- assets ----------
@@ -92,7 +128,7 @@ const ICON: &[u8] = include_bytes!("../static/ikon.svg");
 // shortcut: SVG icon only; iOS wants a PNG apple-touch-icon for a sharp home-screen icon.
 const MANIFEST: &[u8] =
     br##"{"name":"Pengegave","short_name":"Pengegave","start_url":"/app","scope":"/",
-"display":"standalone","background_color":"#e8ecf3","theme_color":"#e8ecf3","lang":"nb",
+"display":"standalone","background_color":"#f6f4fa","theme_color":"#f6f4fa","lang":"nb",
 "icons":[{"src":"/ikon.svg","sizes":"any","type":"image/svg+xml","purpose":"any"}]}"##;
 
 async fn asset(kind: &'static str, cache: &'static str, body: &'static [u8]) -> Response {
@@ -159,7 +195,26 @@ fn shell(title: &str, bar: &str, main: &str) -> Response {
     let main = format!("<header class=\"topp\">{bar}{scan}</header>{main}");
     html_with_csp(
         StatusCode::OK,
-        &layout_with_head(title, "app", HEAD, &main),
+        &layout_with_head(
+            title,
+            match look() {
+                "lys" => "app utseende-lys",
+                "mork" => "app utseende-mork",
+                _ => "app",
+            },
+            &format!(
+                "{HEAD}{}",
+                match look() {
+                    "lys" => format!("<meta name=\"theme-color\" content=\"{BG_LIGHT}\">"),
+                    "mork" => format!("<meta name=\"theme-color\" content=\"{BG_DARK}\">"),
+                    _ => format!(
+                        "<meta name=\"theme-color\" content=\"{BG_LIGHT}\" media=\"(prefers-color-scheme: light)\">\
+                         <meta name=\"theme-color\" content=\"{BG_DARK}\" media=\"(prefers-color-scheme: dark)\">"
+                    ),
+                }
+            ),
+            &main,
+        ),
         CSP,
     )
 }
@@ -261,6 +316,12 @@ async fn home(
             format!("<a href=\"{href}\"{current}>{label}</a>")
         })
         .collect();
+    let waiting_n = gifts.iter().filter(|g| waiting(g)).count();
+    let tag = match waiting_n {
+        0 => String::new(),
+        1 => "<p>Én gave venter på deg</p>".to_string(),
+        n => format!("<p>{n} gaver venter på deg</p>"),
+    };
     // Settings belong to an account, which a first-time visitor doesn't have yet.
     let settings = if dev.is_some() {
         "<p class=\"konto\"><a href=\"/app/innstillinger\">Innstillinger</a></p>"
@@ -323,7 +384,8 @@ async fn home(
         "Pengegave",
         "<span class=\"merke\">Pengegave</span>",
         &format!(
-            "<h1>Gavene dine</h1>{tabs}{list}<a class=\"knapp\" href=\"/app/ny\">Lag en ny gave</a>{push}{account}{settings}"
+            "<section class=\"pakkehode\">{BOW}\
+             <div class=\"lapp-kort\"><h1>Gavene dine</h1>{tag}</div></section>{tabs}{list}<a class=\"knapp\" href=\"/app/ny\">Lag en ny gave</a>{push}{account}{settings}"
         ),
     ))
 }
@@ -647,10 +709,27 @@ async fn delete(
 struct SettingsForm {
     #[serde(default)]
     dager: String,
+    #[serde(default)]
+    utseende: String,
 }
 
-async fn settings(State(s): State<AppState>, dev: Device) -> ApiResult<Response> {
-    settings_page(&s, &dev, "").await
+#[derive(Deserialize, Default)]
+struct SettingsQuery {
+    #[serde(default)]
+    lagret: String,
+}
+
+async fn settings(
+    State(s): State<AppState>,
+    dev: Device,
+    Query(q): Query<SettingsQuery>,
+) -> ApiResult<Response> {
+    let notice = if q.lagret.is_empty() {
+        ""
+    } else {
+        "<p class=\"melding\" role=\"status\">Lagret.</p>"
+    };
+    settings_page(&s, &dev, notice).await
 }
 
 async fn settings_page(s: &AppState, dev: &Device, notice: &str) -> ApiResult<Response> {
@@ -658,11 +737,22 @@ async fn settings_page(s: &AppState, dev: &Device, notice: &str) -> ApiResult<Re
         .await?
         .map(|d| d.to_string())
         .unwrap_or_default();
+    let looks = choices(
+        "utseende",
+        &[
+            ("auto", "Som telefonen"),
+            ("lys", "Lyst"),
+            ("mork", "Mørkt"),
+        ],
+        look(),
+        false,
+    );
     Ok(page(
         "Innstillinger",
         &format!(
             "<h1>Innstillinger</h1>{notice}\
-             <form method=\"post\" action=\"/app/innstillinger\">\
+             <form class=\"skjema\" method=\"post\" action=\"/app/innstillinger\">\
+             <fieldset><legend>Utseende</legend><div class=\"valg\">{looks}</div></fieldset>\
              <label for=\"dager\">Flytt gaver til arkivet automatisk, så mange dager etter at pengene er sendt</label>\
              <input id=\"dager\" name=\"dager\" type=\"number\" inputmode=\"numeric\" min=\"1\" max=\"3650\" value=\"{days}\">\
              <p class=\"hint\">La feltet stå tomt for å arkivere selv. Arkiverte gaver beholdes til du sletter dem.</p>\
@@ -696,7 +786,20 @@ async fn save_settings(
             Err(r) => Ok(r),
         };
     }
-    settings_page(&s, &dev, "<p class=\"melding\" role=\"status\">Lagret.</p>").await
+    // Redirect, so the next page already wears the new look.
+    let look = ["lys", "mork"].into_iter().find(|l| *l == f.utseende);
+    let cookie = match look {
+        Some(l) => format!(
+            "{LOOK_COOKIE}={l}; Path=/; Max-Age={}; SameSite=Lax",
+            2 * 365 * DAY
+        ),
+        None => format!("{LOOK_COOKIE}=; Path=/; Max-Age=0; SameSite=Lax"),
+    };
+    Ok((
+        [(header::SET_COOKIE, cookie)],
+        Redirect::to("/app/innstillinger?lagret=1"),
+    )
+        .into_response())
 }
 
 // ---------- gift card ----------

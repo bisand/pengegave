@@ -927,7 +927,7 @@ async fn gift_card_print_design_and_mail(db: PgPool) {
         StatusCode::NOT_FOUND
     );
     assert_eq!(
-        page(&app, "/fonts/LibertinusSerif-Regular.otf", None)
+        page(&app, "/fonts/Fraunces72ptSoft-Regular.otf", None)
             .await
             .0,
         StatusCode::OK
@@ -1272,4 +1272,43 @@ async fn push_endpoint_must_be_a_push_service(db: PgPool) {
         .await
         .unwrap();
     assert_eq!(n().await, 0);
+}
+
+#[sqlx::test]
+async fn look_follows_the_phone_unless_chosen(db: PgPool) {
+    let (app, _) = setup(db);
+    let (_, _, set_cookie) = form(
+        &app,
+        "/app/ny",
+        None,
+        "recipient_label=Mormor&from_label=Ola&amount_nok=100&theme=jul&wrapping=kraft",
+    )
+    .await;
+    let me = set_cookie.unwrap().split(';').next().unwrap().to_string();
+    let (_, home) = page(&app, "/app", Some(&me)).await;
+    assert!(home.contains("<body class=\"app\">") && home.contains("prefers-color-scheme: dark"));
+
+    let (st, loc, look) = form(
+        &app,
+        "/app/innstillinger",
+        Some(&me),
+        "utseende=mork&dager=30",
+    )
+    .await;
+    assert_eq!(
+        (st, loc.as_str()),
+        (StatusCode::SEE_OTHER, "/app/innstillinger?lagret=1")
+    );
+    let look = look.unwrap().split(';').next().unwrap().to_string();
+    assert_eq!(look, "pg_utseende=mork");
+    let both = format!("{me}; {look}");
+    let (_, home) = page(&app, "/app", Some(&both)).await;
+    assert!(home.contains("<body class=\"app utseende-mork\">"));
+    assert!(
+        home.contains("content=\"#1a1230\">"),
+        "one theme-color, the dark one"
+    );
+    // Anything else falls back to following the phone.
+    let (_, home) = page(&app, "/app", Some(&format!("{me}; pg_utseende=<x>"))).await;
+    assert!(home.contains("<body class=\"app\">"));
 }

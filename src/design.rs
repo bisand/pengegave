@@ -230,7 +230,7 @@ pub fn card_svg(c: &Card) -> String {
     let p = c.paper;
     let mut s = format!(
         "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"{w}mm\" height=\"{h}mm\" \
-         viewBox=\"0 0 105 148.5\" font-family=\"Libertinus Serif\" role=\"img\" \
+         viewBox=\"0 0 105 148.5\" font-family=\"'Fraunces 72pt Soft', serif\" role=\"img\" \
          aria-label=\"Gavekort til {to}\"><defs>{defs}</defs>\
          <rect width=\"105\" height=\"148.5\" fill=\"{bg}\"/>\
          <rect width=\"105\" height=\"20\" fill=\"{fill}\"/>\
@@ -320,9 +320,9 @@ fn greedy(text: &str, width: usize) -> Vec<String> {
     out
 }
 
-pub const FONT_REGULAR: &[u8] = include_bytes!("../static/fonts/LibertinusSerif-Regular.otf");
-pub const FONT_ITALIC: &[u8] = include_bytes!("../static/fonts/LibertinusSerif-Italic.otf");
-pub const FONT_SEMIBOLD: &[u8] = include_bytes!("../static/fonts/LibertinusSerif-Semibold.otf");
+pub const FONT_REGULAR: &[u8] = include_bytes!("../static/fonts/Fraunces72ptSoft-Regular.otf");
+pub const FONT_ITALIC: &[u8] = include_bytes!("../static/fonts/Fraunces72ptSoft-Italic.otf");
+pub const FONT_SEMIBOLD: &[u8] = include_bytes!("../static/fonts/Fraunces72ptSoft-SemiBold.otf");
 
 static FONTS: LazyLock<Arc<usvg::fontdb::Database>> = LazyLock::new(|| {
     let mut db = usvg::fontdb::Database::new();
@@ -530,6 +530,13 @@ mod tests {
                 });
                 let pdf = card_pdf(&svg).unwrap_or_else(|e| panic!("{} {}: {e}", o.key, p.key));
                 assert!(pdf.starts_with(b"%PDF"));
+                // The text is set in the embedded face, not dropped for a missing font.
+                assert!(
+                    pdf.windows(8).any(|w| w == b"Fraunces"),
+                    "{} {}",
+                    o.key,
+                    p.key
+                );
             }
         }
     }

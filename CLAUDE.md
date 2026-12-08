@@ -39,7 +39,7 @@ Env: `DATABASE_URL`, `BASE_URL` (put into QR codes), `LISTEN_ADDR`, `DB_MAX_CONN
 - `src/login.rs` – email + eight-character code login, account merging; `src/mail.rs` – `Mailer` (postbud, log)
 - `native/` – Tauri 2 iOS shell around `/app` (own Cargo workspace): routing, in-app QR scan, Universal Links; see `native/README.md`
 - `deploy/` – Kustomize for the Hetzner cluster (CNPG Postgres, Deployment, Ingress); Flux applies it
-- `src/design.rs` – occasions, gift papers, card sizes; the printable card as SVG and PDF (svg2pdf, embedded Libertinus fonts)
+- `src/design.rs` – occasions, gift papers, card sizes; the printable card as SVG and PDF (svg2pdf, embedded Fraunces Soft fonts)
 - `src/token.rs` – gift tokens, device secrets, hashing
 - `migrations/` – sqlx migrations, run at startup
 - `tests/flow.rs` – end-to-end tests through the router
