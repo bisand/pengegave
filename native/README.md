@@ -57,6 +57,21 @@ The simulator has no camera: "Skann QR-kode" shows `dist/uten-kamera.html` there
 scanning and Universal Links on a device. Test a Universal Link on the simulator with
 `xcrun simctl openurl booted https://pengegave.eu/g/<token>`.
 
+## TestFlight
+
+Raise `bundle.iOS.bundleVersion` in `tauri.conf.json` for every upload (`version` is the
+version users see). Then:
+
+```sh
+cd native
+cargo tauri ios build --export-method app-store-connect
+xcodebuild -exportArchive -archivePath gen/apple/build/pengegave-app_iOS.xcarchive \
+  -exportOptionsPlist ExportOptions-upload.plist -exportPath /tmp/pengegave-upload -allowProvisioningUpdates
+```
+
+The upload uses the Apple account signed in to Xcode. The app record (`eu.pengegave.ios`)
+must exist in App Store Connect first. Store answers: `docs/APP_STORE.md`.
+
 ## Not done yet
 
 - Native push (APNs): the server sends Web Push only, and WKWebView in an app does not get
