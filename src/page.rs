@@ -22,6 +22,8 @@ pub fn router(limit: &crate::Limit) -> Router<AppState> {
     Router::new()
         .route("/stil.css", get(css))
         .route("/lyd/apne.wav", get(chime))
+        .route("/fonts/{file}", get(font))
+        .route("/motiv/{file}", get(motif))
         .route("/", get(|| async { Redirect::to("/app") }))
         .merge(
             Router::new()
@@ -31,7 +33,7 @@ pub fn router(limit: &crate::Limit) -> Router<AppState> {
         )
 }
 
-const CSP: &str = "default-src 'none'; style-src 'self'; media-src 'self'; \
+const CSP: &str = "default-src 'none'; style-src 'self'; media-src 'self'; img-src 'self'; font-src 'self'; \
                    form-action 'self'; frame-ancestors 'none'; base-uri 'none'";
 
 async fn gift_page(State(s): State<AppState>, Path(tok): Path<String>) -> Response {
@@ -75,7 +77,7 @@ fn layout(title: &str, class: &str, main: &str) -> String {
 pub(crate) fn layout_with_head(title: &str, class: &str, head: &str, main: &str) -> String {
     format!(
         "<!doctype html><html lang=\"nb\"><head><meta charset=\"utf-8\">\
-         <meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">\
+         <meta name=\"viewport\" content=\"width=device-width,initial-scale=1,viewport-fit=cover\">\
          <meta name=\"robots\" content=\"noindex\">\
          <title>{title}</title><link rel=\"stylesheet\" href=\"/stil.css?v={v}\">{head}</head>\
          <body class=\"{class}\"><main>{main}</main></body></html>",
@@ -89,15 +91,20 @@ const BOX: &str =
 fn render(tok: &str, g: &PublicGift) -> String {
     let to = esc(&g.recipient_label);
     let class = format!("tema-{} papir-{}", esc(&g.theme), esc(&g.wrapping));
+    // The same motif as on the printed card, so the card and the unwrapping match.
+    let motif = format!(
+        "<img class=\"motiv\" src=\"/motiv/{}.svg\" alt=\"\" width=\"80\" height=\"80\">",
+        esc(&g.theme)
+    );
     let main = if g.status == "created" {
         if g.locked_until().is_some() {
             format!(
-                "<h1>Til {to}</h1><div class=\"scene\"><span class=\"gave\">{BOX}</span></div>\
+                "{motif}<h1>Til {to}</h1><div class=\"scene\"><span class=\"gave\">{BOX}</span></div>\
                  <p class=\"hint\">Denne gaven kan ikke åpnes ennå. Kom tilbake senere!</p>"
             )
         } else {
             format!(
-                "<h1>Til {to}</h1><form method=\"post\" action=\"/g/{tok}/open\">\
+                "{motif}<h1>Til {to}</h1><form method=\"post\" action=\"/g/{tok}/open\">\
                  <div class=\"scene\"><button class=\"gave vent\" aria-label=\"Åpne gaven\">{BOX}</button></div>\
                  </form><p class=\"hint\">Trykk på gaven for å åpne den</p>",
                 tok = esc(tok),
@@ -123,7 +130,7 @@ fn render(tok: &str, g: &PublicGift) -> String {
         format!(
             "<div class=\"scene apnet\" aria-hidden=\"true\"><span class=\"lys\"></span>\
              <span class=\"gave\">{BOX}</span><span class=\"konfetti\">{confetti}</span></div>\
-             <section class=\"kort\"><h1>Til {to}</h1>\
+             <section class=\"kort\">{motif}<h1>Til {to}</h1>\
              <p class=\"belop\">{amount}</p>{from}{message}{sent}</section>\
              <audio src=\"/lyd/apne.wav\" autoplay></audio>",
             amount = kroner(g.amount_nok),
@@ -179,6 +186,38 @@ pub(crate) fn kroner(n: i64) -> String {
 
 // ---------- assets ----------
 
+/// Libertinus Serif (OFL, static/fonts/OFL.txt): the card's typeface, on the page too.
+async fn font(Path(file): Path<String>) -> Response {
+    let bytes = match file.as_str() {
+        "LibertinusSerif-Regular.otf" => crate::design::FONT_REGULAR,
+        "LibertinusSerif-Italic.otf" => crate::design::FONT_ITALIC,
+        "LibertinusSerif-Semibold.otf" => crate::design::FONT_SEMIBOLD,
+        _ => return StatusCode::NOT_FOUND.into_response(),
+    };
+    (
+        [
+            (header::CONTENT_TYPE, "font/otf"),
+            (header::CACHE_CONTROL, "public, max-age=31536000, immutable"),
+        ],
+        bytes,
+    )
+        .into_response()
+}
+
+async fn motif(Path(file): Path<String>) -> Response {
+    let Some(o) = file.strip_suffix(".svg").and_then(crate::design::occasion) else {
+        return StatusCode::NOT_FOUND.into_response();
+    };
+    (
+        [
+            (header::CONTENT_TYPE, "image/svg+xml"),
+            (header::CACHE_CONTROL, "public, max-age=86400"),
+        ],
+        crate::design::motif_svg(o),
+    )
+        .into_response()
+}
+
 const CONFETTI: usize = 36;
 
 static CSS: LazyLock<String> = LazyLock::new(|| {
@@ -190,7 +229,7 @@ static CSS: LazyLock<String> = LazyLock::new(|| {
         "#8ac926",
         "#1982c4",
     ];
-    let mut css = BASE_CSS.to_string();
+    let mut css = BASE_CSS.to_string() + &crate::design::occasion_css();
     for i in 0..CONFETTI {
         // Evenly around the circle, jittered by a fixed hash so every page looks the same.
         let jitter = ((i * 7919) % 13) as f32 / 13.0;
@@ -282,19 +321,20 @@ async fn chime() -> impl IntoResponse {
 }
 
 const BASE_CSS: &str = r#"
+@font-face{font-family:"Libertinus Serif";src:url(/fonts/LibertinusSerif-Regular.otf) format("opentype");font-display:swap}
+@font-face{font-family:"Libertinus Serif";font-style:italic;src:url(/fonts/LibertinusSerif-Italic.otf) format("opentype");font-display:swap}
+@font-face{font-family:"Libertinus Serif";font-weight:600;src:url(/fonts/LibertinusSerif-Semibold.otf) format("opentype");font-display:swap}
 *{box-sizing:border-box}
 html,body{margin:0;min-height:100%}
 body{min-height:100vh;font:17px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;color:var(--fg);
  background:radial-gradient(circle at 50% 30%,color-mix(in srgb,var(--bg) 80%,#fff) 0,var(--bg) 70%);overflow-x:hidden}
 main{max-width:420px;margin:0 auto;padding:32px 20px 48px;text-align:center}
-h1{font-size:1.6rem;margin:.2em 0 .4em;letter-spacing:.01em}
+h1{font:600 2rem/1.15 "Libertinus Serif",Georgia,serif;margin:.2em 0 .4em}
+.motiv{display:block;margin:0 auto;width:80px;height:80px}
+.kort .motiv{width:56px;height:56px;margin-bottom:4px}
+.fra,blockquote{font-family:"Libertinus Serif",Georgia,serif}
 .hint{opacity:.85}
 
-.tema-jul{--bg:#0f3d2e;--fg:#fdf6e3;--aksent:#f2c14e}
-.tema-bursdag{--bg:#3d1a5b;--fg:#fff;--aksent:#ff7bac}
-.tema-bryllup{--bg:#efe4d8;--fg:#3b2f2f;--aksent:#c08497}
-.tema-konfirmasjon{--bg:#dce8f8;--fg:#13294b;--aksent:#2f6fd6}
-.tema-annet{--bg:#1f2430;--fg:#f4f4f4;--aksent:#7bdff2}
 
 .papir-klassisk{--papir:#c8102e;--band:#f2c14e}
 .papir-gull{--papir:linear-gradient(135deg,#f7d774,#c9962b 55%,#f3d27a);--band:#a4161a}
@@ -341,39 +381,95 @@ h1{font-size:1.6rem;margin:.2em 0 .4em;letter-spacing:.01em}
 blockquote{margin:0;padding:12px 16px;border-radius:12px;background:#f4f1ec;font-style:italic;white-space:pre-line}
 .sendt{margin:1em 0 0;font-weight:600}
 
-/* giver app */
-.app{--bg:#1f2430;--fg:#f4f4f4;--aksent:#7bdff2}
-.app main{text-align:left}
-.topp{display:flex;justify-content:space-between;align-items:center;margin-bottom:16px}
-.topp a{color:var(--fg);text-decoration:none;font-weight:700}
-a{color:var(--aksent)}
-.knapp{display:inline-block;width:100%;margin:8px 0;padding:14px 18px;border:0;border-radius:12px;background:var(--aksent);
- color:#111;font:inherit;font-weight:700;text-align:center;text-decoration:none;cursor:pointer}
+/* giver app: docs/DESIGN.md */
+.app{--blekk:#1c2541;--papp:#e8ecf3;--lapp:#fff;--band:#c8102e;--gronn:#21785a;--dempet:#56607a;
+ --fg:var(--blekk);--bg:var(--papp);--aksent:var(--blekk);color-scheme:light dark}
+@media (prefers-color-scheme:dark){.app{--blekk:#eef1f8;--papp:#121829;--lapp:#1d2540;--band:#ff5a6e;--gronn:#5fd3a6;--dempet:#9aa4bf}}
+body.app{background:var(--papp);color:var(--blekk);
+ padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left)}
+.app main{max-width:480px;padding:8px 20px 56px;text-align:left}
+.app h1,.app h2,.sum,.merke{font-family:ui-rounded,"SF Pro Rounded",system-ui,sans-serif}
+.app h1{font-size:1.75rem;line-height:1.15;margin:.2em 0 .5em}
+.app h2{font-size:1.2rem;margin:1.6em 0 .4em}
+.app a{color:inherit}
+.dempet,.hint{color:var(--dempet);opacity:1}
+
+.topp{display:flex;align-items:center;min-height:52px;margin:0 -4px 8px}
+.merke{font-weight:800;font-size:1.1rem}
+.tilbake{display:inline-flex;align-items:center;gap:6px;min-height:48px;padding:0 4px;font-weight:600;text-decoration:none}
+.tilbake::before{content:"";width:10px;height:10px;border:solid currentColor;border-width:0 0 2.5px 2.5px;transform:rotate(45deg);margin-right:2px}
+
+.knapp{display:block;width:100%;min-height:52px;margin:10px 0;padding:14px 18px;border:0;border-radius:14px;
+ background:var(--blekk);color:var(--papp);font:inherit;font-weight:700;text-align:center;text-decoration:none;cursor:pointer}
+.app a.knapp{color:var(--papp)}
+.knapp.sekundar,.app a.knapp.sekundar{background:var(--lapp);color:var(--blekk);box-shadow:inset 0 0 0 2px var(--blekk)}
+.knapp.fare{background:#b4232c;color:#fff}
+.knapp:active{transform:scale(.98)}
 [hidden]{display:none!important}
-.knapp.sekundar{background:transparent;color:var(--fg);border:2px solid currentColor}
-.knapp.fare{background:#e5484d;color:#fff}
-.knapp:focus-visible,input:focus-visible,textarea:focus-visible{outline:3px solid #fff;outline-offset:2px}
-.liste{list-style:none;padding:0;margin:16px 0}
-.liste a{display:flex;flex-wrap:wrap;justify-content:space-between;gap:4px 12px;padding:14px 16px;margin-bottom:10px;border-radius:14px;
- background:rgba(255,255,255,.08);color:var(--fg);text-decoration:none}
-.liste small{opacity:.75;width:100%}
-.skjema label{display:block;margin:12px 0;font-weight:600}
-.skjema input:not([type=radio]):not([type=checkbox]),.skjema textarea,.del input{display:block;width:100%;margin-top:6px;padding:12px;border:0;
- border-radius:10px;font:inherit;background:#fff;color:#111}
-.skjema fieldset{border:0;padding:0;margin:16px 0}
-.skjema legend{font-weight:600;margin-bottom:6px}
+.knapp:focus-visible,.app a:focus-visible,input:focus-visible,textarea:focus-visible,summary:focus-visible{outline:3px solid var(--band);outline-offset:3px}
+
+/* the gift tag on the gift's own paper */
+.lapp{position:relative;padding:28px 18px 22px;border-radius:20px;background:var(--papir);overflow:hidden}
+.lapp::before{content:"";position:absolute;top:0;bottom:0;right:44px;width:22px;background:var(--band);opacity:.95}
+.lapp-kort{position:relative;max-width:78%;padding:16px 18px 14px 34px;border-radius:6px 14px 14px 6px;
+ background:#fffdf9;color:#1c2541;box-shadow:0 10px 24px rgba(0,0,0,.25);transform:rotate(-1.5deg)}
+.lapp-kort::before{content:"";position:absolute;left:12px;top:50%;width:10px;height:10px;margin-top:-5px;border-radius:50%;
+ background:var(--papp);box-shadow:inset 0 0 0 2px rgba(0,0,0,.25)}
+.lapp-kort h1{margin:0;font-size:1.6rem;color:#1c2541}
+.lapp-kort p{margin:.15em 0 0;color:#56607a}
+
+.status{display:inline-flex;align-items:center;gap:8px;margin:20px 0 4px;padding:6px 14px;border-radius:999px;
+ background:var(--lapp);font-weight:600;font-size:.95rem}
+.status::before{content:"";width:9px;height:9px;border-radius:50%;background:var(--dempet)}
+.status.venter::before{background:var(--band)}
+.status.ferdig{color:var(--gronn)}
+.status.ferdig::before{background:var(--gronn)}
+.sum{margin:.1em 0 0;font-size:2.6rem;font-weight:800;line-height:1.1;font-variant-numeric:tabular-nums}
+.sum+.dempet{margin-top:.2em}
+
+.steg{list-style:none;counter-reset:steg;margin:24px 0 8px;padding:0}
+.steg li{counter-increment:steg;position:relative;padding:0 0 18px 46px}
+.steg li::before{content:counter(steg);position:absolute;left:0;top:0;width:32px;height:32px;border-radius:50%;
+ display:grid;place-items:center;background:var(--blekk);color:var(--papp);font-weight:700;font-size:.95rem}
+.steg li:not(:last-child)::after{content:"";position:absolute;left:15px;top:38px;bottom:4px;width:2px;background:color-mix(in srgb,var(--blekk) 20%,transparent)}
+.steg p{margin:4px 0 0;font-weight:600}
+.steg .knapp{margin:10px 0 0}
+.hilsen{margin:20px 0;padding:14px 16px;border-radius:14px;background:var(--lapp);color:var(--blekk);font-style:italic;white-space:pre-line}
+
+/* the list */
+.liste{list-style:none;padding:0;margin:8px 0 20px}
+.rad{display:flex;align-items:center;gap:14px;min-height:72px;padding:12px 14px;margin-bottom:8px;border-radius:16px;
+ background:var(--lapp);text-decoration:none}
+.pakke{flex:none;position:relative;width:40px;height:34px;margin-top:6px;border-radius:6px;background:var(--papir)}
+.pakke::before{content:"";position:absolute;left:17px;top:0;bottom:0;width:6px;background:var(--band)}
+.pakke::after{content:"";position:absolute;left:9px;top:-9px;width:22px;height:10px;border-radius:50%;
+ box-shadow:inset 0 0 0 3.5px var(--band)}
+.rad-tekst{flex:1;min-width:0}
+.rad-tekst strong{display:block;font-size:1.05rem}
+.rad-tekst small{display:block;color:var(--dempet);font-size:.9rem}
+.rad.venter .rad-tekst small{color:var(--band);font-weight:700}
+.rad-belop{font-weight:700;font-variant-numeric:tabular-nums;white-space:nowrap}
+.konto{margin-top:28px;color:var(--dempet)}
+.lenke{all:unset;color:var(--blekk);text-decoration:underline;cursor:pointer}
+
+/* forms */
+.skjema label{display:block;margin:14px 0;font-weight:600}
+.skjema input:not([type=radio]):not([type=checkbox]),.skjema textarea,.del input{display:block;width:100%;min-height:52px;margin-top:6px;padding:12px 14px;
+ border:2px solid color-mix(in srgb,var(--blekk) 25%,transparent);border-radius:14px;font:inherit;background:var(--lapp);color:var(--blekk)}
+.skjema fieldset{border:0;padding:0;margin:18px 0}
+.skjema legend{font-weight:600;margin-bottom:8px}
 .valg{display:flex;flex-wrap:wrap;gap:8px}
-.valg label{margin:0;font-weight:400;display:flex;align-items:center;gap:6px;padding:8px 12px;border-radius:999px;background:rgba(255,255,255,.08)}
+.valg label{margin:0;font-weight:500;display:flex;align-items:center;gap:8px;min-height:44px;padding:8px 14px;border-radius:999px;background:var(--lapp)}
+.valg label:has(:checked){box-shadow:inset 0 0 0 2px var(--blekk)}
 .prove{display:inline-block;width:22px;height:22px;border-radius:5px;background:var(--papir);box-shadow:inset 0 0 0 1px rgba(0,0,0,.2)}
-details{margin:16px 0;padding:12px 16px;border-radius:14px;background:rgba(255,255,255,.06)}
-summary{cursor:pointer;font-weight:600}
-.feil{padding:12px 16px;border-radius:12px;background:#e5484d;color:#fff}
-.qr{display:block;width:100%;max-width:280px;margin:16px auto;padding:12px;border-radius:12px;background:#fff}
-.tall{display:flex;gap:12px;margin:16px 0}
-.tall div{flex:1;padding:12px;border-radius:12px;background:rgba(255,255,255,.08)}
-.tall b{display:block;font-size:1.4rem}
-.konto{margin-top:28px;opacity:.85}
-.lenke{all:unset;color:var(--aksent);text-decoration:underline;cursor:pointer}
+details{margin:20px 0;padding:14px 16px;border-radius:14px;background:var(--lapp)}
+summary{cursor:pointer;font-weight:600;min-height:28px}
+.feil{padding:12px 16px;border-radius:14px;background:#b4232c;color:#fff}
+.qr{display:block;width:100%;max-width:280px;margin:16px auto;padding:14px;border-radius:14px;background:#fff}
+.del{display:block;font-weight:600}
+.kort-forhand{margin:8px 0 4px}
+.kort-forhand svg{display:block;width:100%;max-width:340px;height:auto;margin:0 auto;border-radius:4px;box-shadow:0 12px 30px rgba(0,0,0,.22)}
+.melding{padding:12px 16px;border-radius:14px;background:var(--gronn);color:var(--papp);font-weight:600}
 
 @media (prefers-reduced-motion:reduce){
  *,*::before,*::after{animation-duration:1ms!important;animation-delay:0s!important;animation-iteration-count:1!important}

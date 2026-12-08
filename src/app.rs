@@ -4,7 +4,7 @@
 
 use axum::{
     Form, Router,
-    extract::{Path, State},
+    extract::{Path, Query, State},
     http::{HeaderMap, StatusCode, header},
     response::{IntoResponse, Redirect, Response},
     routing::get,
@@ -13,17 +13,20 @@ use serde::Deserialize;
 
 use crate::{
     AppState,
-    api::{self, DEVICE_COOKIE, Device, GiftView, Join, NewGift, Spleis, THEMES, WRAPPINGS},
+    api::{self, DEVICE_COOKIE, Device, GiftView, Join, NewGift, Spleis},
+    design,
     error::{ApiError, ApiResult},
+    login,
     page::{esc, html_with_csp, kroner, layout_with_head},
 };
 
 const DAY: i64 = 24 * 60 * 60;
-const CSP: &str = "default-src 'none'; style-src 'self'; img-src 'self'; script-src 'self' \
+const CSP: &str = "default-src 'none'; style-src 'self'; img-src 'self'; font-src 'self'; script-src 'self' \
                    'wasm-unsafe-eval'; connect-src 'self'; manifest-src 'self'; worker-src 'self'; \
                    form-action 'self'; frame-ancestors 'none'; base-uri 'none'";
 const HEAD: &str = "<link rel=\"manifest\" href=\"/manifest.webmanifest\">\
-                    <meta name=\"theme-color\" content=\"#1f2430\">\
+                    <meta name=\"theme-color\" content=\"#e8ecf3\" media=\"(prefers-color-scheme: light)\">\
+                    <meta name=\"theme-color\" content=\"#121829\" media=\"(prefers-color-scheme: dark)\">\
                     <link rel=\"icon\" href=\"/ikon.svg\">\
                     <script type=\"module\" src=\"/boot.js\"></script>";
 
@@ -34,6 +37,9 @@ pub fn router(limit: &crate::Limit) -> Router<AppState> {
         .route("/app/gave/{id}", get(gift))
         .route("/app/gave/{id}/sendt", axum::routing::post(sent))
         .route("/app/gave/{id}/avbryt", axum::routing::post(cancel))
+        .route("/app/gave/{id}/kort", get(card).post(card_design))
+        .route("/app/gave/{id}/kort.pdf", get(card_pdf))
+        .route("/app/gave/{id}/kort/send", axum::routing::post(card_mail))
         .route("/app/logg-inn", get(login_form).post(login_start))
         .route("/app/logg-inn/kode", axum::routing::post(login_code))
         .route("/app/logg-ut", axum::routing::post(logout))
@@ -77,7 +83,7 @@ const ICON: &[u8] = include_bytes!("../static/ikon.svg");
 // shortcut: SVG icon only; iOS wants a PNG apple-touch-icon for a sharp home-screen icon.
 const MANIFEST: &[u8] =
     br##"{"name":"Pengegave","short_name":"Pengegave","start_url":"/app","scope":"/",
-"display":"standalone","background_color":"#1f2430","theme_color":"#1f2430","lang":"nb",
+"display":"standalone","background_color":"#e8ecf3","theme_color":"#e8ecf3","lang":"nb",
 "icons":[{"src":"/ikon.svg","sizes":"any","type":"image/svg+xml","purpose":"any"}]}"##;
 
 async fn asset(kind: &'static str, cache: &'static str, body: &'static [u8]) -> Response {
@@ -125,13 +131,31 @@ fn redirect(to: &str, cookie: Option<String>) -> Response {
     res
 }
 
+/// A subpage: the app bar leads back to the list (standalone apps have no back button).
 fn page(title: &str, main: &str) -> Response {
-    let main = format!("<header class=\"topp\"><a href=\"/app\">🎁 Pengegave</a></header>{main}");
+    subpage(title, "/app", "Gavene dine", main)
+}
+
+fn subpage(title: &str, back: &str, back_text: &str, main: &str) -> Response {
+    shell(
+        title,
+        &format!("<a class=\"tilbake\" href=\"{back}\">{back_text}</a>"),
+        main,
+    )
+}
+
+fn shell(title: &str, bar: &str, main: &str) -> Response {
+    let main = format!("<header class=\"topp\">{bar}</header>{main}");
     html_with_csp(
         StatusCode::OK,
         &layout_with_head(title, "app", HEAD, &main),
         CSP,
     )
+}
+
+/// Opened and not yet sent by this giver: the one state that needs them.
+fn waiting(g: &GiftView) -> bool {
+    g.status == "opened" && g.my_sent_at.is_none()
 }
 
 /// A user-facing reason, or `None` for a server fault (answered with a 500).
@@ -146,6 +170,9 @@ fn reason(e: &ApiError) -> Option<&'static str> {
         ApiError::BadRequest("deadline is in the past") => "Fristen har allerede gått ut.",
         ApiError::BadRequest("invalid email") => "Det ser ikke ut som en e-postadresse.",
         ApiError::BadRequest("wrong code") => "Feil kode. Prøv igjen.",
+        ApiError::BadRequest("not your address") => {
+            "Det er ikke adressen du logget inn med. Kortet sendes bare til deg selv."
+        }
         ApiError::BadRequest("code expired") => "Koden er utløpt. Be om en ny.",
         ApiError::BadRequest("no code requested") => "Be om en kode først.",
         ApiError::BadRequest(_) => "Sjekk feltene og prøv igjen.",
@@ -154,6 +181,7 @@ fn reason(e: &ApiError) -> Option<&'static str> {
         ApiError::Conflict("already joined") => "Du er allerede med i denne spleisen.",
         ApiError::Conflict("the spleis is closed") => "Spleisen er stengt.",
         ApiError::Conflict("the spleis is not opened yet") => "Vent til gaven er åpnet.",
+        ApiError::Conflict("gift is already opened") => "Gaven er åpnet, så designet ligger fast.",
         ApiError::Conflict(_) => "Gaven er allerede sendt eller avbrutt.",
         ApiError::NotFound => "Fant ikke gaven.",
         ApiError::Unauthorized | ApiError::Locked(_) | ApiError::Db(_) => return None,
@@ -186,8 +214,10 @@ async fn home(State(s): State<AppState>, headers: HeaderMap) -> Result<Response,
         ""
     } else {
         "<p id=\"push-status\" class=\"hint\" aria-live=\"polite\"></p>\
-         <button id=\"push\" class=\"knapp sekundar\" hidden>🔔 Slå på varsler</button>"
+         <button id=\"push\" class=\"knapp sekundar\" hidden>Slå på varsler når gaver åpnes</button>"
     };
+    let mut gifts = gifts;
+    gifts.sort_by_key(|g| !waiting(g)); // stable: the newest-first order stays within each group
     let list = if gifts.is_empty() {
         "<p class=\"hint\">Du har ingen gaver ennå. Lag en, skriv ut QR-koden og pakk den inn. \
          Når gaven åpnes, får du beskjed og sender pengene selv i Vipps.</p>"
@@ -197,8 +227,12 @@ async fn home(State(s): State<AppState>, headers: HeaderMap) -> Result<Response,
             .iter()
             .map(|g| {
                 format!(
-                    "<li><a href=\"/app/gave/{id}\"><strong>Til {to}</strong><span>{amount}</span>\
-                     <small>{state}</small></a></li>",
+                    "<li><a class=\"rad{venter}\" href=\"/app/gave/{id}\">\
+                     <span class=\"pakke papir-{wrap}\" aria-hidden=\"true\"></span>\
+                     <span class=\"rad-tekst\"><strong>Til {to}</strong><small>{state}</small></span>\
+                     <span class=\"rad-belop\">{amount}</span></a></li>",
+                    venter = if waiting(g) { " venter" } else { "" },
+                    wrap = esc(&g.wrapping),
                     id = esc(&g.id),
                     to = esc(&g.recipient_label),
                     amount = kroner(g.my_amount_nok),
@@ -208,10 +242,11 @@ async fn home(State(s): State<AppState>, headers: HeaderMap) -> Result<Response,
             .collect();
         format!("<ul class=\"liste\">{items}</ul>")
     };
-    Ok(page(
+    Ok(shell(
         "Pengegave",
+        "<span class=\"merke\">Pengegave</span>",
         &format!(
-            "<h1>Dine gaver</h1>{push}<a class=\"knapp\" href=\"/app/ny\">+ Ny gave</a>{list}{account}"
+            "<h1>Gavene dine</h1>{list}<a class=\"knapp\" href=\"/app/ny\">Lag en ny gave</a>{push}{account}"
         ),
     ))
 }
@@ -224,8 +259,8 @@ fn state_text(g: &GiftView) -> String {
         }
         "created" => "Ikke åpnet ennå".into(),
         "opened" if g.my_sent_at.is_none() => "Åpnet! Send pengene".into(),
-        "opened" => "Åpnet · du har sendt".into(),
-        "sent" => "Sendt 🎉".into(),
+        "opened" => "Åpnet. Du har sendt din del".into(),
+        "sent" => "Pengene er sendt".into(),
         _ => "Avbrutt".into(),
     }
 }
@@ -291,24 +326,6 @@ async fn new_form() -> Response {
 }
 
 fn gift_form(f: &GiftForm, error: &str) -> String {
-    let radios = |name: &str, options: &[&str], chosen: &str, swatch: bool| -> String {
-        let chosen = if options.contains(&chosen) {
-            chosen
-        } else {
-            options[0]
-        };
-        options
-            .iter()
-            .map(|o| {
-                format!(
-                    "<label><input type=\"radio\" name=\"{name}\" value=\"{o}\"{c}>{s}{label}</label>",
-                    c = if *o == chosen { " checked" } else { "" },
-                    s = if swatch { format!("<span class=\"prove papir-{o}\"></span>") } else { String::new() },
-                    label = capitalize(o),
-                )
-            })
-            .collect()
-    };
     format!(
         "<h1>Ny gave</h1>{error}<form class=\"skjema\" method=\"post\" action=\"/app/ny\">\
          <label>Til<input name=\"recipient_label\" required maxlength=\"60\" placeholder=\"Mormor\" value=\"{to}\"></label>\
@@ -328,8 +345,8 @@ fn gift_form(f: &GiftForm, error: &str) -> String {
         from = esc(&f.from_label),
         amount = esc(&f.amount_nok),
         message = esc(&f.message),
-        themes = radios("theme", THEMES, &f.theme, false),
-        wrappings = radios("wrapping", WRAPPINGS, &f.wrapping, true),
+        themes = choices("theme", &occasions(), &f.theme, false),
+        wrappings = choices("wrapping", &papers(), &f.wrapping, true),
         open = if f.spleis.is_empty() { "" } else { " open" },
         checked = if f.spleis.is_empty() { "" } else { " checked" },
         min = esc(&f.min_nok),
@@ -338,11 +355,35 @@ fn gift_form(f: &GiftForm, error: &str) -> String {
     )
 }
 
-fn capitalize(s: &str) -> String {
-    let mut c = s.chars();
-    c.next()
-        .map(|f| f.to_uppercase().chain(c).collect())
-        .unwrap_or_default()
+fn occasions() -> Vec<(&'static str, &'static str)> {
+    design::OCCASIONS.iter().map(|o| (o.key, o.name)).collect()
+}
+
+fn papers() -> Vec<(&'static str, &'static str)> {
+    design::PAPERS.iter().map(|p| (p.key, p.name)).collect()
+}
+
+/// Radio pills; `swatch` adds a sample of the wrapping paper.
+fn choices(name: &str, options: &[(&str, &str)], chosen: &str, swatch: bool) -> String {
+    let chosen = options
+        .iter()
+        .find(|o| o.0 == chosen)
+        .unwrap_or(&options[0])
+        .0;
+    options
+        .iter()
+        .map(|(key, label)| {
+            format!(
+                "<label><input type=\"radio\" name=\"{name}\" value=\"{key}\"{c}>{s}{label}</label>",
+                c = if *key == chosen { " checked" } else { "" },
+                s = if swatch {
+                    format!("<span class=\"prove papir-{key}\"></span>")
+                } else {
+                    String::new()
+                },
+            )
+        })
+        .collect()
 }
 
 async fn create(
@@ -377,42 +418,61 @@ async fn gift(
     let g = api::view(&s, &dev, &id).await?;
     let id = esc(&g.id);
     let to = esc(&g.recipient_label);
+    let spleis = g.givers > 1 || g.join_url.is_some();
+    let pill = match () {
+        _ if waiting(&g) => " venter",
+        _ if g.my_sent_at.is_some() || g.status == "sent" => " ferdig",
+        _ => "",
+    };
+    // The gift tag on the gift's own wrapping paper: how the giver recognises it.
     let mut main = format!(
-        "<h1>Til {to}</h1><p class=\"hint\">{}</p>",
-        esc(&state_text(&g))
-    );
-
-    main += &format!(
-        "<div class=\"tall\"><div>Din del<b>{}</b></div><div>{}<b>{}</b></div></div>",
-        kroner(g.my_amount_nok),
-        if g.total_nok.is_some() {
-            "Til sammen"
-        } else {
-            "Givere"
+        "<section class=\"lapp papir-{wrap}\"><div class=\"lapp-kort\">\
+         <h1>Til {to}</h1><p>fra {from}</p></div></section>\
+         <p class=\"status{pill}\">{state}</p>\
+         <p class=\"sum\">{amount}</p>{share}",
+        wrap = esc(&g.wrapping),
+        from = esc(&g.from_label),
+        state = esc(&state_text(&g)),
+        amount = kroner(g.my_amount_nok),
+        share = match (spleis, g.total_nok) {
+            (true, Some(t)) => format!(
+                "<p class=\"dempet\">Din del av {} til sammen</p>",
+                kroner(t)
+            ),
+            (true, None) => format!(
+                "<p class=\"dempet\">Din del. {} givere så langt</p>",
+                g.givers
+            ),
+            _ => String::new(),
         },
-        g.total_nok
-            .map(kroner)
-            .unwrap_or_else(|| g.givers.to_string()),
     );
 
-    if g.status == "opened" && g.my_sent_at.is_none() {
+    if waiting(&g) {
+        // A real sequence, so numbered. Step 1 needs the WASM client (clipboard) and
+        // stays hidden without it; the CSS counter keeps the numbering right either way.
         main += &format!(
-            "<p>Send {amount} til {to} i Vipps, og trykk «Jeg har sendt» etterpå.</p>\
-             <button id=\"kopier\" class=\"knapp sekundar\" data-belop=\"{digits}\" hidden>\
-             Kopier beløpet ({amount})</button>\
-             <a class=\"knapp\" href=\"vipps://\">Åpne Vipps og send til {to}</a>\
+            "<ol class=\"steg\">\
+             <li hidden><p>Kopier beløpet, så du kan lime det inn i Vipps.</p>\
+             <button id=\"kopier\" class=\"knapp sekundar\" data-belop=\"{digits}\">Kopier {amount}</button></li>\
+             <li><p>Send {amount} til {to} i Vipps.</p>\
+             <a class=\"knapp sekundar\" href=\"vipps://\">Åpne Vipps</a></li>\
+             <li><p>Kom tilbake hit og si fra.</p>\
              <form method=\"post\" action=\"/app/gave/{id}/sendt\">\
-             <button class=\"knapp sekundar\">Jeg har sendt pengene</button></form>",
+             <button class=\"knapp\">Jeg har sendt pengene</button></form></li></ol>",
             amount = kroner(g.my_amount_nok),
             // Vipps has no public link that pre-fills a person's number or an amount
             // (docs/ARCHITECTURE.md), so the amount goes via the clipboard.
             digits = g.my_amount_nok,
         );
     }
+    if let Some(m) = g.message.as_deref() {
+        main += &format!("<blockquote class=\"hilsen\">{}</blockquote>", esc(m));
+    }
     if g.status == "created" {
         if let Some(url) = &g.url {
             main += &format!(
-                "<h2>QR-koden</h2><p>Skriv den ut og pakk den inn i gaven, eller send lenken.</p>\
+                "<a class=\"knapp\" href=\"/app/gave/{id}/kort\">Lag et gavekort å skrive ut</a>\
+                 <h2>QR-koden</h2><p>Eller skriv ut bare koden, eller send lenken.</p>\
                  <img class=\"qr\" src=\"/api/gifts/{id}/qr.svg\" alt=\"QR-kode til gaven\">\
                  <label class=\"del\">Lenke til {to}<input readonly value=\"{url}\"></label>",
                 url = esc(url),
@@ -463,6 +523,191 @@ async fn cancel(
 ) -> ApiResult<Redirect> {
     api::cancel(&s, &dev, &id).await?;
     Ok(Redirect::to("/app"))
+}
+
+// ---------- gift card ----------
+
+#[derive(Deserialize, Default)]
+struct CardQuery {
+    #[serde(default)]
+    storrelse: String,
+    #[serde(default)]
+    sendt: String,
+}
+
+#[derive(Deserialize, Default)]
+struct CardForm {
+    #[serde(default)]
+    theme: String,
+    #[serde(default)]
+    wrapping: String,
+    #[serde(default)]
+    storrelse: String,
+    #[serde(default)]
+    email: String,
+}
+
+/// The organizer's gift and its recipient URL (only they have the QR code).
+async fn card_gift(s: &AppState, dev: &Device, id: &str) -> ApiResult<(GiftView, String)> {
+    let g = api::view(s, dev, id).await?;
+    let url = g.url.clone().ok_or(ApiError::NotFound)?;
+    Ok((g, url))
+}
+
+fn card_svg(g: &GiftView, url: &str, size: &str) -> String {
+    design::card_svg(&design::Card {
+        to: &g.recipient_label,
+        from: &g.from_label,
+        message: g.message.as_deref(),
+        url,
+        occasion: design::occasion(&g.theme).unwrap_or(&design::OCCASIONS[0]),
+        paper: design::paper(&g.wrapping).unwrap_or(&design::PAPERS[0]),
+        size,
+    })
+}
+
+async fn card(
+    State(s): State<AppState>,
+    dev: Device,
+    Path(id): Path<String>,
+    Query(q): Query<CardQuery>,
+) -> ApiResult<Response> {
+    let notice = if q.sendt.is_empty() {
+        ""
+    } else {
+        "<p class=\"melding\" role=\"status\">Sendt. Sjekk e-posten din.</p>"
+    };
+    card_page(&s, &dev, &id, &q.storrelse, notice).await
+}
+
+async fn card_page(
+    s: &AppState,
+    dev: &Device,
+    id: &str,
+    size: &str,
+    notice: &str,
+) -> ApiResult<Response> {
+    let (g, url) = card_gift(s, dev, id).await?;
+    let size = design::size(size);
+    let to = esc(&g.recipient_label);
+    let gid = esc(&g.id);
+    let sizes: Vec<(&str, &str)> = design::SIZES.iter().map(|z| (z.0, z.1)).collect();
+    let design_form = if g.status == "created" {
+        format!(
+            "<form class=\"skjema\" method=\"post\" action=\"/app/gave/{gid}/kort\">\
+             <fieldset><legend>Anledning</legend><div class=\"valg\">{themes}</div></fieldset>\
+             <fieldset><legend>Gavepapir</legend><div class=\"valg\">{papers}</div></fieldset>\
+             <fieldset><legend>Størrelse</legend><div class=\"valg\">{sizes}</div></fieldset>\
+             <button class=\"knapp sekundar\">Vis kortet med disse valgene</button></form>\
+             <p class=\"dempet\">Anledning og gavepapir gjelder også når {to} åpner gaven.</p>",
+            themes = choices("theme", &occasions(), &g.theme, false),
+            papers = choices("wrapping", &papers(), &g.wrapping, true),
+            sizes = choices("storrelse", &sizes, size.0, false),
+        )
+    } else {
+        "<p class=\"dempet\">Gaven er åpnet, så designet ligger fast.</p>".to_string()
+    };
+    let mail = if dev.signed_in {
+        format!(
+            "<form class=\"skjema\" method=\"post\" action=\"/app/gave/{gid}/kort/send\">\
+             <input type=\"hidden\" name=\"storrelse\" value=\"{z}\">\
+             <label>E-postadressen du logget inn med<input type=\"email\" name=\"email\" required \
+             autocomplete=\"email\"></label>\
+             <button class=\"knapp sekundar\">Send PDF-en til meg</button></form>",
+            z = size.0,
+        )
+    } else {
+        "<p class=\"dempet\"><a href=\"/app/logg-inn\">Logg inn</a> for å få kortet på e-post.</p>"
+            .to_string()
+    };
+    let main = format!(
+        "<h1>Gavekort til {to}</h1>{notice}\
+         <div class=\"kort-forhand\">{svg}</div>\
+         <a class=\"knapp\" href=\"/app/gave/{gid}/kort.pdf?storrelse={z}\">Last ned PDF ({z_up})</a>\
+         <p class=\"dempet\">Åpne PDF-en for å skrive den ut eller dele den.</p>\
+         <h2>Send på e-post</h2>{mail}<h2>Velg design</h2>{design_form}",
+        svg = card_svg(&g, &url, size.0),
+        z = size.0,
+        z_up = size.0.to_uppercase(),
+    );
+    Ok(subpage(
+        &format!("Gavekort til {to}"),
+        &format!("/app/gave/{gid}"),
+        &format!("Til {to}"),
+        &main,
+    ))
+}
+
+async fn card_design(
+    State(s): State<AppState>,
+    dev: Device,
+    Path(id): Path<String>,
+    Form(f): Form<CardForm>,
+) -> ApiResult<Redirect> {
+    api::set_design(&s, &dev, &id, &f.theme, &f.wrapping).await?;
+    let size = design::size(&f.storrelse).0;
+    Ok(Redirect::to(&format!(
+        "/app/gave/{id}/kort?storrelse={size}"
+    )))
+}
+
+async fn card_pdf(
+    State(s): State<AppState>,
+    dev: Device,
+    Path(id): Path<String>,
+    Query(q): Query<CardQuery>,
+) -> ApiResult<Response> {
+    let (g, url) = card_gift(&s, &dev, &id).await?;
+    let pdf = design::card_pdf(&card_svg(&g, &url, design::size(&q.storrelse).0)).map_err(|e| {
+        tracing::error!(error = %e, "gift card PDF failed");
+        ApiError::Unavailable("could not make the PDF")
+    })?;
+    Ok((
+        [
+            (header::CONTENT_TYPE, "application/pdf"),
+            (
+                header::CONTENT_DISPOSITION,
+                "inline; filename=\"gavekort.pdf\"",
+            ),
+            (header::CACHE_CONTROL, "no-store"),
+        ],
+        pdf,
+    )
+        .into_response())
+}
+
+/// Only to the address the giver signed in with: the card holds the gift's QR code,
+/// and this must not become a way to mail strangers. The address is never stored.
+async fn card_mail(
+    State(s): State<AppState>,
+    dev: Device,
+    Path(id): Path<String>,
+    Form(f): Form<CardForm>,
+) -> ApiResult<Response> {
+    let size = design::size(&f.storrelse).0;
+    let result = async {
+        let email = login::own_address(&s, &dev, &f.email).await?;
+        let (g, url) = card_gift(&s, &dev, &id).await?;
+        let pdf = design::card_pdf(&card_svg(&g, &url, size))
+            .map_err(|_| ApiError::Unavailable("could not make the PDF"))?;
+        s.mailer
+            .send_card(&email, &g.recipient_label, pdf)
+            .await
+            .map_err(|e| {
+                tracing::warn!(error = %e, "could not send gift card");
+                ApiError::Unavailable("mail failed")
+            })
+    }
+    .await;
+    match result {
+        Ok(()) => Ok(
+            Redirect::to(&format!("/app/gave/{id}/kort?storrelse={size}&sendt=1")).into_response(),
+        ),
+        Err(e) => match error_box(e) {
+            Ok(b) => card_page(&s, &dev, &id, size, &b).await,
+            Err(r) => Ok(r),
+        },
+    }
 }
 
 #[derive(Deserialize, Default)]

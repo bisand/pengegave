@@ -573,7 +573,7 @@ async fn giver_app_with_cookie(db: PgPool) {
         assert_eq!(st, StatusCode::SEE_OTHER);
     }
     let (_, home) = page(&app, "/app", Some(&per)).await;
-    assert!(home.contains("Sendt"));
+    assert!(home.contains("Pengene er sendt"));
 
     // Static PWA pieces are served.
     for uri in [
@@ -596,6 +596,20 @@ impl pengegave::mail::Mailer for Mailbox {
         code: &'a str,
     ) -> futures_util::future::BoxFuture<'a, Result<(), String>> {
         self.0.lock().unwrap().push((to.into(), code.into()));
+        Box::pin(async { Ok(()) })
+    }
+
+    fn send_card<'a>(
+        &'a self,
+        to: &'a str,
+        recipient: &'a str,
+        pdf: Vec<u8>,
+    ) -> futures_util::future::BoxFuture<'a, Result<(), String>> {
+        assert!(pdf.starts_with(b"%PDF"));
+        self.0
+            .lock()
+            .unwrap()
+            .push((to.into(), format!("kort til {recipient}")));
         Box::pin(async { Ok(()) })
     }
 }
@@ -810,4 +824,109 @@ async fn token_routes_are_rate_limited_per_ip(db: PgPool) {
     // Routes outside the limit stay open for the guesser.
     let req = Request::get("/healthz").body(Body::empty()).unwrap();
     assert_eq!(send(&guesser, req).await.0, StatusCode::OK);
+}
+
+#[sqlx::test]
+async fn gift_card_print_design_and_mail(db: PgPool) {
+    let mail = Arc::new(Mailbox::default());
+    let mut state = AppState::new(db, Arc::new(Recorder::default()), "https://pengegave.eu");
+    state.mailer = mail.clone();
+    let app = app(state);
+
+    let (_, location, set_cookie) = form(
+        &app,
+        "/app/ny",
+        None,
+        "recipient_label=Mormor&from_label=Ola&amount_nok=500&message=God+jul&theme=jul&wrapping=kraft",
+    )
+    .await;
+    let me = set_cookie.unwrap().split(';').next().unwrap().to_string();
+    let card = format!("{location}/kort");
+
+    let (st, html) = page(&app, &card, Some(&me)).await;
+    assert_eq!(st, StatusCode::OK);
+    assert!(html.contains("<svg") && html.contains("Til Mormor"));
+    assert_eq!(page(&app, &card, None).await.0, StatusCode::UNAUTHORIZED);
+
+    // Change the design; the recipient page follows.
+    let (st, loc, _) = form(
+        &app,
+        &card,
+        Some(&me),
+        "theme=paske&wrapping=prikkete&storrelse=a5",
+    )
+    .await;
+    assert_eq!(
+        (st, loc.as_str()),
+        (StatusCode::SEE_OTHER, &*format!("{card}?storrelse=a5"))
+    );
+    let (_, html) = page(&app, &card, Some(&me)).await;
+    assert!(html.contains("#fff1b8"), "påske colours on the card");
+    let (st, _, _) = form(&app, &card, Some(&me), "theme=nope&wrapping=kraft").await;
+    assert_ne!(st, StatusCode::SEE_OTHER, "unknown theme is refused");
+
+    let req = Request::get(format!("{card}.pdf?storrelse=a4"))
+        .header(header::COOKIE, &me)
+        .body(Body::empty())
+        .unwrap();
+    let res = app.clone().oneshot(req).await.unwrap();
+    assert_eq!(res.status(), StatusCode::OK);
+    assert_eq!(res.headers()[header::CONTENT_TYPE], "application/pdf");
+
+    // Mail goes only to the address the giver logged in with.
+    let (st, _, _) = form(
+        &app,
+        &format!("{card}/send"),
+        Some(&me),
+        "email=ola@example.no",
+    )
+    .await;
+    assert_eq!(st, StatusCode::OK, "not logged in: error on the page");
+    assert!(mail.0.lock().unwrap().is_empty());
+    form(&app, "/app/logg-inn", Some(&me), "email=ola@example.no").await;
+    let code = mail.last_code();
+    form(
+        &app,
+        "/app/logg-inn/kode",
+        Some(&me),
+        &format!("code={code}"),
+    )
+    .await;
+    let (st, _, _) = form(
+        &app,
+        &format!("{card}/send"),
+        Some(&me),
+        "email=per@example.no",
+    )
+    .await;
+    assert_eq!(st, StatusCode::OK);
+    assert_eq!(mail.0.lock().unwrap().len(), 1, "no card to someone else");
+    let (st, loc, _) = form(
+        &app,
+        &format!("{card}/send"),
+        Some(&me),
+        "email=Ola@Example.no&storrelse=a6",
+    )
+    .await;
+    assert_eq!(st, StatusCode::SEE_OTHER);
+    assert!(loc.ends_with("sendt=1"));
+    assert_eq!(
+        mail.0.lock().unwrap().last().unwrap(),
+        &("ola@example.no".to_string(), "kort til Mormor".to_string())
+    );
+
+    // The recipient page carries the same motif, served as SVG.
+    let (st, svg) = page(&app, "/motiv/paske.svg", None).await;
+    assert_eq!(st, StatusCode::OK);
+    assert!(svg.starts_with("<svg"));
+    assert_eq!(
+        page(&app, "/motiv/x.svg", None).await.0,
+        StatusCode::NOT_FOUND
+    );
+    assert_eq!(
+        page(&app, "/fonts/LibertinusSerif-Regular.otf", None)
+            .await
+            .0,
+        StatusCode::OK
+    );
 }

@@ -4,6 +4,7 @@
 
 pub mod api;
 pub mod app;
+pub mod design;
 pub mod error;
 pub mod login;
 pub mod mail;

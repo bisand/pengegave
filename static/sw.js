@@ -22,7 +22,16 @@ self.addEventListener("push", (e) => {
   })());
 });
 
+// An already open app window is sent to the gift (a fresh load, never a stale page);
+// otherwise a new one opens there.
 self.addEventListener("notificationclick", (e) => {
   e.notification.close();
-  e.waitUntil(self.clients.openWindow(`/app/gave/${e.notification.data.giftId}`));
+  const url = new URL(`/app/gave/${e.notification.data.giftId}`, self.location.origin).href;
+  e.waitUntil((async () => {
+    const open = await self.clients.matchAll({ type: "window", includeUncontrolled: true });
+    for (const c of open) {
+      try { return await (await c.navigate(url)).focus(); } catch (_) { /* try the next */ }
+    }
+    return self.clients.openWindow(url);
+  })());
 });

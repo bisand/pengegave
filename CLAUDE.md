@@ -1,7 +1,7 @@
 # CLAUDE.md
 
 pengegave.eu: giftable QR codes. The recipient scans, the giver gets a push, the giver sends the money in Vipps themselves.
-Read `docs/ARCHITECTURE.md` before changing anything.
+Read `docs/ARCHITECTURE.md` before changing anything, and `docs/DESIGN.md` before changing the giver app's look.
 
 ## Hard rules
 
@@ -38,6 +38,7 @@ Env: `DATABASE_URL`, `BASE_URL` (put into QR codes), `LISTEN_ADDR`, `DB_MAX_CONN
 - `src/notify.rs` – `Notifier` trait, `WebPushNotifier` (VAPID), `LogNotifier`
 - `src/login.rs` – email + six-digit code login, account merging; `src/mail.rs` – `Mailer` (postbud, log)
 - `deploy/` – Kustomize for the Hetzner cluster (CNPG Postgres, Deployment, Ingress); Flux applies it
+- `src/design.rs` – occasions, gift papers, card sizes; the printable card as SVG and PDF (svg2pdf, embedded Libertinus fonts)
 - `src/token.rs` – gift tokens, device secrets, hashing
 - `migrations/` – sqlx migrations, run at startup
 - `tests/flow.rs` – end-to-end tests through the router

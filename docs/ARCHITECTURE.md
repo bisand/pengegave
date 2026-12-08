@@ -82,6 +82,7 @@ Giverens kall krever `Authorization: Bearer <device_id>.<secret>`. Mottakerens k
 - **Enhet:** Første innsending lager en enhet og lagrer nøkkelen i en HttpOnly-cookie (`SameSite=Lax`, to år). JSON-API-et godtar både cookien og `Authorization: Bearer`, så service workeren og native apper bruker samme API.
 - **Sider:** `/app` (dine gaver), `/app/ny`, `/app/gave/{id}` (QR, lenker, Vipps, «Jeg har sendt»), `/app/join/{join_token}`.
 - **Varsler:** Knappen spør om tillatelse i selve trykket (Safari krever det), abonnerer med VAPID-nøkkelen og sender abonnementet til `PUT /api/devices/me/push`. Service workeren henter detaljene med cookien og viser «Mormor har åpnet gaven! 1 500 kr til sammen …».
+- **Gavekort:** `/app/gave/{id}/kort` viser et kort å skrive ut med mottakerens navn, hilsenen, QR-koden og motivet for anledningen. Arrangøren velger anledning, gavepapir og størrelse (A6, A5, A4) så lenge gaven ikke er åpnet; valget gjelder også mottakersiden. `kort.pdf` lager PDF-en på serveren. «Send på e-post» krever innlogging og sender bare til adressen man logget inn med, fordi vi ikke lagrer adresser: den skrives inn på nytt, og HMAC-en må stemme med kontoen.
 - **iPhone:** Web Push virker bare når appen er lagt til på Hjem-skjermen, og den har egne cookies. Logg inn i hjem-skjerm-appen med samme e-post, så kommer gavene fra Safari med.
 
 ## Innlogging

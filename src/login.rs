@@ -44,6 +44,20 @@ fn code_hash(device_id: &str, code: &str) -> String {
     token::hash_secret(&format!("{device_id}:{code}"))
 }
 
+/// `email`, normalized, if it is the address this device's account signed in with.
+/// Lets the app mail the giver without ever storing their address.
+pub async fn own_address(s: &AppState, dev: &Device, email: &str) -> ApiResult<String> {
+    let email = normalize(email).ok_or(ApiError::BadRequest("invalid email"))?;
+    let mine: Option<String> = sqlx::query_scalar("SELECT email_hash FROM account WHERE id = $1")
+        .bind(&dev.account_id)
+        .fetch_one(&s.db)
+        .await?;
+    if mine.as_deref() != Some(email_hash(&s.email_key, &email).as_str()) {
+        return Err(ApiError::BadRequest("not your address"));
+    }
+    Ok(email)
+}
+
 /// Mails a fresh code to `email` for this device.
 pub async fn start(s: &AppState, dev: &Device, email: &str) -> ApiResult<()> {
     let email = normalize(email).ok_or(ApiError::BadRequest("invalid email"))?;

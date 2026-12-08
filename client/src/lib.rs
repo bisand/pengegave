@@ -53,7 +53,7 @@ pub fn start() {
     on_tap.forget();
 }
 
-/// `#kopier` stays hidden without this code, so nobody sees a button that does nothing.
+/// The copy step stays hidden without this code, so nobody sees a button that does nothing.
 fn copy_button() {
     let Some(button) = element("kopier") else {
         return;
@@ -61,7 +61,9 @@ fn copy_button() {
     let Some(amount) = button.get_attribute("data-belop") else {
         return;
     };
-    let _ = button.remove_attribute("hidden");
+    if let Some(step) = button.parent_element() {
+        let _ = step.remove_attribute("hidden");
+    }
     let target = button.clone();
     let on_tap = Closure::<dyn FnMut()>::new(move || {
         let Some(window) = web_sys::window() else {
@@ -71,7 +73,7 @@ fn copy_button() {
         let target = target.clone();
         spawn_local(async move {
             let text = match copied.await {
-                Ok(_) => "Kopiert ✓ Lim inn beløpet i Vipps",
+                Ok(_) => "Kopiert ✓",
                 Err(_) => "Fikk ikke kopiert. Skriv beløpet inn selv.",
             };
             target.set_text_content(Some(text));

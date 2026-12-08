@@ -32,8 +32,6 @@ const DAY: i64 = 24 * 60 * 60;
 const MAX_LABEL: usize = 60;
 const MAX_MESSAGE: usize = 500;
 const MAX_NOK: i64 = 100_000;
-pub const THEMES: &[&str] = &["jul", "bursdag", "bryllup", "konfirmasjon", "annet"];
-pub const WRAPPINGS: &[&str] = &["klassisk", "gull", "stripete", "prikkete", "kraft"];
 
 pub fn router(limit: &crate::Limit) -> Router<AppState> {
     Router::new()
@@ -335,7 +333,7 @@ pub struct NewGift {
 }
 
 fn default_wrapping() -> String {
-    WRAPPINGS[0].into()
+    crate::design::PAPERS[0].key.into()
 }
 
 #[derive(Deserialize)]
@@ -365,12 +363,7 @@ pub async fn create(s: &AppState, dev: &Device, g: NewGift) -> ApiResult<GiftVie
     {
         return Err(ApiError::BadRequest("message is too long"));
     }
-    if !THEMES.contains(&g.theme.as_str()) {
-        return Err(ApiError::BadRequest("unknown theme"));
-    }
-    if !WRAPPINGS.contains(&g.wrapping.as_str()) {
-        return Err(ApiError::BadRequest("unknown wrapping"));
-    }
+    check_design(&g.theme, &g.wrapping)?;
     let t = now();
     let (min, max, deadline) = match &g.spleis {
         Some(sp) => {
@@ -521,6 +514,45 @@ async fn cancel_gift(
 ) -> ApiResult<StatusCode> {
     cancel(&s, &dev, &id).await?;
     Ok(StatusCode::NO_CONTENT)
+}
+
+fn check_design(theme: &str, wrapping: &str) -> ApiResult<()> {
+    if crate::design::occasion(theme).is_none() {
+        return Err(ApiError::BadRequest("unknown theme"));
+    }
+    if crate::design::paper(wrapping).is_none() {
+        return Err(ApiError::BadRequest("unknown wrapping"));
+    }
+    Ok(())
+}
+
+/// Occasion and paper can change until the gift is opened, so a reprinted card and
+/// the unwrapping always match.
+pub async fn set_design(
+    s: &AppState,
+    dev: &Device,
+    id: &str,
+    theme: &str,
+    wrapping: &str,
+) -> ApiResult<()> {
+    check_design(theme, wrapping)?;
+    let done = sqlx::query(
+        "UPDATE gift SET theme = $3, wrapping = $4 \
+         WHERE id = $1 AND account_id = $2 AND status = 'created'",
+    )
+    .bind(id)
+    .bind(&dev.account_id)
+    .bind(theme)
+    .bind(wrapping)
+    .execute(&s.db)
+    .await?;
+    if done.rows_affected() == 0 {
+        if !view(s, dev, id).await?.is_organizer {
+            return Err(ApiError::NotFound);
+        }
+        return Err(ApiError::Conflict("gift is already opened"));
+    }
+    Ok(())
 }
 
 pub async fn cancel(s: &AppState, dev: &Device, id: &str) -> ApiResult<()> {
