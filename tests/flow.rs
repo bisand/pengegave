@@ -1392,7 +1392,7 @@ async fn every_page_links_the_current_icons(db: PgPool) {
     }
     for uri in ["/app", "/personvern", "/app/skann", "/g/finnesikke"] {
         let (_, body) = page(&app, uri, None).await;
-        assert!(body.contains("/ikon.svg?v=2"), "{uri}");
+        assert!(body.contains("/ikon.svg?v=3"), "{uri}");
         assert!(body.contains("rel=\"apple-touch-icon\""), "{uri}");
     }
 }
