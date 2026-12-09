@@ -416,6 +416,15 @@ async fn recipient_page_opens_with_a_form_post(db: PgPool) {
     assert_eq!(st, StatusCode::OK);
     assert!(page.contains("Til &lt;Kari&gt;"), "escaped: {page}");
     assert!(page.contains("papir-stripete"));
+    // The client adds feedback on bad networks, so the page must be allowed to load it.
+    assert!(page.contains("src=\"/boot.js\""));
+    let res = app.clone().oneshot(get(format!("/g/{tok}"))).await.unwrap();
+    let csp = res.headers()[header::CONTENT_SECURITY_POLICY]
+        .to_str()
+        .unwrap();
+    assert!(
+        csp.contains("script-src 'self' 'wasm-unsafe-eval'") && csp.contains("connect-src 'self'")
+    );
     assert!(
         !page.contains("Gratulerer"),
         "content hidden before opening"

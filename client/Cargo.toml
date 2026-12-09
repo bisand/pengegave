@@ -19,4 +19,7 @@ web-sys = { version = "0.3", features = [
   "PushManager", "PushSubscription", "PushSubscriptionOptionsInit",
   "Notification", "NotificationPermission", "Clipboard",
   "Request", "RequestInit", "Response", "Headers",
+  "Event", "EventTarget", "MouseEvent", "HtmlFormElement", "HtmlAnchorElement",
+  "HtmlMediaElement", "FormData", "UrlSearchParams", "DomParser", "SupportedType",
+  "Location", "History", "DomTokenList", "NodeList", "Node", "HtmlHeadElement",
 ] }

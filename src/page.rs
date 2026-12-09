@@ -36,7 +36,7 @@ pub fn router(limit: &crate::Limit) -> Router<AppState> {
 }
 
 const CSP: &str = "default-src 'none'; style-src 'self'; media-src 'self'; img-src 'self'; font-src 'self'; \
-                   form-action 'self'; frame-ancestors 'none'; base-uri 'none'";
+                   script-src 'self' 'wasm-unsafe-eval'; connect-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'";
 
 /// Universal Links: with the iOS app installed, gift links and the giver app open in it.
 async fn aasa(State(s): State<AppState>) -> Response {
@@ -197,9 +197,12 @@ fn render(tok: &str, g: &PublicGift, signed_in: bool) -> String {
             keep = if signed_in { "" } else { KEEP_IT },
         )
     };
-    layout(
+    // The client only adds feedback on bad networks; the form works without it.
+    let boot = "<script type=\"module\" src=\"/boot.js\"></script>";
+    layout_with_head(
         &format!("En gave til {to}"),
         &class,
+        boot,
         &format!("{back}{main}"),
     )
 }
@@ -578,9 +581,24 @@ summary{cursor:pointer;font-weight:600;min-height:28px}
 .kort-forhand svg{display:block;width:100%;max-width:340px;height:auto;margin:0 auto;border-radius:4px;box-shadow:0 12px 30px rgba(0,0,0,.22)}
 .melding{padding:12px 16px;border-radius:14px;background:var(--gronn);color:var(--lapp);font-weight:600}
 
+/* Bad networks (client/src/net.rs): a bar while a page loads, a note when it is slow or gone. */
+body.laster::before{content:"";position:fixed;z-index:20;top:0;left:0;right:0;height:3px;
+ background:linear-gradient(90deg,transparent,var(--aksent) 40%,var(--aksent) 60%,transparent) 0 0/40% 100% no-repeat;
+ animation:laster 1.1s linear infinite,frem .2s .3s both}
+@keyframes laster{from{background-position:-70% 0}to{background-position:170% 0}}
+@keyframes frem{from{opacity:0}}
+[aria-busy=true]{cursor:progress;opacity:.7}
+.gave[aria-busy=true]{opacity:1}
+.gave[aria-busy=true] .eske{animation:rist .8s ease-in-out infinite;transform-origin:50% 100%}
+#nett{position:fixed;z-index:20;left:16px;right:16px;bottom:calc(16px + env(safe-area-inset-bottom));max-width:420px;
+ margin:0 auto;padding:12px 16px;border-radius:14px;background:var(--fg);color:var(--bg);font-weight:600;
+ text-align:center;box-shadow:0 8px 24px rgba(0,0,0,.25);animation:pop .25s ease-out}
+#nett[hidden]{display:none}
+
 @media (prefers-reduced-motion:reduce){
  *,*::before,*::after{animation-duration:1ms!important;animation-delay:0s!important;animation-iteration-count:1!important}
- .konfetti,.lys{display:none}}
+ .konfetti,.lys{display:none}
+ body.laster::before{background:var(--aksent)}}
 "#;
 
 #[cfg(test)]

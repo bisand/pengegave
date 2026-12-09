@@ -4,6 +4,25 @@
 self.addEventListener("install", () => self.skipWaiting());
 self.addEventListener("activate", (e) => e.waitUntil(self.clients.claim()));
 
+// Without coverage a page load fails: show a page that says so, not the browser's error.
+self.addEventListener("fetch", (e) => {
+  if (e.request.mode !== "navigate") return;
+  e.respondWith(fetch(e.request).catch(() => new Response(OFFLINE, {
+    status: 503, headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" },
+  })));
+});
+const OFFLINE = `<!doctype html><html lang="nb"><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Uten nett</title><style>
+body{margin:0;min-height:100vh;display:grid;place-items:center;padding:24px;box-sizing:border-box;
+font:17px/1.45 system-ui,-apple-system,sans-serif;background:#f6f4fa;color:#2b1338;text-align:center}
+a{display:inline-block;margin-top:8px;padding:14px 28px;border-radius:14px;background:#5b2ee6;color:#fff;
+font-weight:700;text-decoration:none}
+@media (prefers-color-scheme:dark){body{background:#1a1230;color:#fff6e0}a{background:#a98bff;color:#1a1230}}
+</style>
+<main><h1>Du er uten nett</h1><p>Siden kunne ikke lastes. Prøv igjen når du har dekning.</p>
+<a href="">Prøv igjen</a></main></html>`;
+
 self.addEventListener("push", (e) => {
   const giftId = e.data ? e.data.json().gift_id : null;
   e.waitUntil((async () => {

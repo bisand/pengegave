@@ -33,7 +33,7 @@ Env: `DATABASE_URL`, `BASE_URL` (put into QR codes), `LISTEN_ADDR`, `DB_MAX_CONN
 - `src/api.rs` – JSON routes, auth extractor, spleis, open/notify logic
 - `src/page.rs` – recipient HTML page `/g/{token}`, CSS animation, synthesized chime, shared CSS
 - `src/app.rs` – giver PWA `/app`: server-rendered pages, form posts, device cookie, PWA assets
-- `client/` – Rust/WASM: registers `sw.js`, the "Slå på varsler" button, push subscription
+- `client/` – Rust/WASM: registers `sw.js`, the "Slå på varsler" button, push subscription; `net.rs` gives slow/offline feedback (form posts via fetch) on the app and the gift page
 - `static/` – `sw.js`, `boot.js`, icon, built `pkg/`; embedded into the binary
 - `src/notify.rs` – `Notifier` trait, `WebPushNotifier` (VAPID), `LogNotifier`
 - `src/login.rs` – email + eight-character code login, account merging; `src/mail.rs` – `Mailer` (postbud, log)

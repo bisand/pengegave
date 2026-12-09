@@ -3,6 +3,9 @@
 //! Wires `#kopier` (copies the amount for pasting in Vipps), registers `/sw.js` and wires the `#push` button: ask for permission inside the
 //! tap (Safari requires a user gesture), subscribe with the server's VAPID key and
 //! hand the subscription to `PUT /api/devices/me/push` (the device cookie authenticates).
+//! `net` gives feedback on slow and lost connections, on the giver app and the gift page.
+
+mod net;
 
 use js_sys::{JSON, Reflect, Uint8Array};
 use wasm_bindgen::{JsCast, prelude::*};
@@ -14,8 +17,26 @@ use web_sys::{
 
 #[wasm_bindgen(start)]
 pub fn start() {
+    net::install();
+    wire_page();
+}
+
+/// Everything tied to the page's own elements; runs again after `net` swaps the page.
+fn wire_page() {
     copy_button();
+    push();
+}
+
+fn push() {
     let window = web_sys::window().expect("window");
+    // The gift page loads this client too, but push belongs to the giver app.
+    if !window
+        .location()
+        .pathname()
+        .is_ok_and(|p| p.starts_with("/app"))
+    {
+        return;
+    }
     if !Reflect::has(&window, &"PushManager".into()).unwrap_or(false) {
         status(
             "Varsler virker ikke i denne nettleseren. På iPhone: del → «Legg til på Hjem-skjerm», og åpne appen derfra.",

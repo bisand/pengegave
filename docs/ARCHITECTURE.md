@@ -38,11 +38,11 @@ Alt skrives i Rust. Det eneste unntaket er service workeren, siden nettleseren k
 | API | Rust, axum 0.8, tilstandsløs | Ferdig (`src/api.rs`) |
 | Database | PostgreSQL via `sqlx` (CloudNativePG i drift) | Ferdig (`migrations/`) |
 | Mottakerside | Server-rendret HTML på `/g/{token}`, ett CSS-ark, ingen JS; åpning med CSS-animasjon og en syntetisert lyd | Ferdig (`src/page.rs`) |
-| Giver-app | PWA på `/app`: server-rendrede sider og vanlige skjema; Rust/WASM (`client/`) bare for varsel-knappen | Ferdig (`src/app.rs`) |
+| Giver-app | PWA på `/app`: server-rendrede sider og vanlige skjema; Rust/WASM (`client/`) for varsel-knappen og tilbakemelding på tregt nett og uten nett (skjema sendes med fetch, så siden blir stående hvis nettet faller ut; også på gavesiden) | Ferdig (`src/app.rs`) |
 | Varsler | Web Push med VAPID (`web-push` for kryptering, `reqwest`/rustls for sending) | Ferdig (`src/notify.rs`) |
 | Sanntid | Server-Sent Events, fordelt mellom replikaer med Postgres `LISTEN/NOTIFY` | Ferdig (`/api/g/{token}/events`) |
 | QR | crate `qrcode`, SVG | Ferdig |
-| Service worker | `static/sw.js`, ca. 30 linjer JS: viser varselet, åpner gaven ved trykk | Ferdig |
+| Service worker | `static/sw.js`, ca. 50 linjer JS: viser varselet, åpner gaven ved trykk, viser en egen «Du er uten nett»-side når en side ikke kan lastes | Ferdig |
 | Native apper | iOS og Android rundt samme web-UI (Tauri 2), native push | iOS-skall i `native/` (QR-skanning, Universal Links); mangler APNs og Android |
 | Drift | Statisk musl-binær i scratch-image, Hetzner-klyngen (k3s, Flux) | Manifester i `deploy/`, ikke rullet ut |
 
