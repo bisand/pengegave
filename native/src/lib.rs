@@ -71,6 +71,11 @@ fn on_navigation(app: &AppHandle, url: &Url) -> bool {
         Route::Local => true,
         Route::App => {
             stop_scan(app); // "Avbryt" on the scan page leads back here
+            // A gift page (also right after making one) is where push matters: ask once.
+            #[cfg(target_os = "ios")]
+            if url.path().starts_with("/app/gave/") {
+                push::ask_once(app);
+            }
             true
         }
         Route::Scan => {
@@ -276,7 +281,7 @@ mod push {
         UNNotificationPresentationOptions, UNNotificationResponse, UNNotificationSettings,
         UNUserNotificationCenter, UNUserNotificationCenterDelegate,
     };
-    use tauri::{AppHandle, Url};
+    use tauri::{AppHandle, Manager, Url};
     use tauri_plugin_opener::OpenerExt;
 
     use super::{BASE, go};
@@ -417,6 +422,16 @@ mod push {
         });
     }
 
+    /// Like [`ask`], but only while iOS has never asked: no Settings detour, no repeat.
+    pub fn ask_once(app: &AppHandle) {
+        let app = app.clone();
+        with_status(move |status| {
+            if status == UNAuthorizationStatus::NotDetermined {
+                ask(&app);
+            }
+        });
+    }
+
     fn allowed(s: UNAuthorizationStatus) -> bool {
         s == UNAuthorizationStatus::Authorized
             || s == UNAuthorizationStatus::Provisional
@@ -446,12 +461,12 @@ mod push {
 
     extern "C-unwind" fn registered(_: &AnyObject, _: Sel, _: &AnyObject, token: &NSData) {
         let hex: String = token.to_vec().iter().map(|b| format!("{b:02x}")).collect();
-        let reload = ASKED.swap(false, Ordering::SeqCst);
-        set_cookie(
-            "apns",
-            &hex,
-            reload.then(|| Url::parse(BASE).unwrap().join("/app").unwrap()),
-        );
+        // Reload the page the user is on, so it sees the new cookie (the button goes away).
+        let here = ASKED
+            .swap(false, Ordering::SeqCst)
+            .then(|| APP.get()?.get_webview_window("main")?.url().ok())
+            .flatten();
+        set_cookie("apns", &hex, here);
     }
 
     extern "C-unwind" fn failed(_: &AnyObject, _: Sel, _: &AnyObject, err: &NSError) {
