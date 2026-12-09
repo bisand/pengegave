@@ -1168,6 +1168,7 @@ async fn every_response_has_security_headers(db: PgPool) {
     }
     // A page keeps its own, richer CSP.
     let res = app
+        .clone()
         .oneshot(Request::get("/app").body(Body::empty()).unwrap())
         .await
         .unwrap();
@@ -1176,6 +1177,17 @@ async fn every_response_has_security_headers(db: PgPool) {
             .to_str()
             .unwrap()
             .contains("script-src 'self'")
+    );
+    // The service worker fetches pages and gift details itself; its CSP must allow that.
+    let res = app
+        .oneshot(Request::get("/sw.js").body(Body::empty()).unwrap())
+        .await
+        .unwrap();
+    assert!(
+        res.headers()[header::CONTENT_SECURITY_POLICY]
+            .to_str()
+            .unwrap()
+            .contains("connect-src 'self'")
     );
 }
 
