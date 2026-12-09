@@ -1,6 +1,8 @@
 // Service worker. Browsers only run these as JavaScript, so this file stays tiny;
 // everything else is Rust. The push payload carries only {gift_id}; the details are
 // fetched here with the device cookie, so nothing personal passes the push service.
+// Browsers replace a worker only when these bytes change, not its headers: bump on a header fix.
+// v2: CSP with connect-src (v1 ran without it, so every fetch failed).
 self.addEventListener("install", () => self.skipWaiting());
 self.addEventListener("activate", (e) => e.waitUntil(self.clients.claim()));
 
