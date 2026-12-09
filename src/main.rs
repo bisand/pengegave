@@ -4,7 +4,7 @@ use pengegave::{
     AppState, app, auto_archive, listen,
     mail::Postbud,
     migrate,
-    notify::{DynNotifier, LogNotifier, WebPushNotifier},
+    notify::{ApnsNotifier, DynNotifier, Push, WebPushNotifier},
     now, purge,
 };
 use sqlx::postgres::PgPoolOptions;
@@ -32,17 +32,40 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     // Postgres serializes concurrent migrators with an advisory lock, so every replica may run this.
     migrate(&db).await?;
 
-    let notifier: DynNotifier = match std::env::var("VAPID_KEY_FILE") {
-        Ok(path) => Arc::new(WebPushNotifier::new(
+    let web = match std::env::var("VAPID_KEY_FILE") {
+        Ok(path) => Some(WebPushNotifier::new(
             &std::fs::read(path)?,
             env("VAPID_SUBJECT", &base_url),
             db.clone(),
         )?),
         Err(_) => {
-            tracing::warn!("VAPID_KEY_FILE not set: push notifications are only logged");
-            Arc::new(LogNotifier)
+            tracing::warn!("VAPID_KEY_FILE not set: web push notifications are only logged");
+            None
         }
     };
+    // The key file comes from an optional secret: missing, pushes to the iOS app are only logged.
+    let apns = match (
+        std::env::var("APNS_KEY_FILE")
+            .ok()
+            .and_then(|p| std::fs::read(p).ok()),
+        std::env::var("APNS_KEY_ID"),
+        std::env::var("APPLE_APP_ID"),
+    ) {
+        (Some(p8), Ok(key_id), Ok(app_id)) => Some(ApnsNotifier::new(
+            &p8,
+            key_id,
+            &app_id,
+            std::env::var("APNS_SANDBOX").is_ok_and(|v| v == "1"),
+            db.clone(),
+        )?),
+        _ => {
+            tracing::warn!(
+                "no APNs key (APNS_KEY_FILE, APNS_KEY_ID, APPLE_APP_ID): iOS pushes are only logged"
+            );
+            None
+        }
+    };
+    let notifier: DynNotifier = Arc::new(Push { web, apns });
 
     let mut state = AppState::new(db, notifier, base_url);
     match std::env::var("EMAIL_HASH_KEY") {

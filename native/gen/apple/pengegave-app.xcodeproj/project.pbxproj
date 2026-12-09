@@ -7,6 +7,7 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
+		B1B2C3D4E5F60718293A4B5C /* PrivacyInfo.xcprivacy in Resources */ = {isa = PBXBuildFile; fileRef = A1B2C3D4E5F60718293A4B5C /* PrivacyInfo.xcprivacy */; };
 		057485B94838EF8DE6CF40B4 /* Metal.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 7C40BDD633371DE7ED242A72 /* Metal.framework */; };
 		18D4512A49CCD9843BF4F701 /* LaunchScreen.storyboard in Resources */ = {isa = PBXBuildFile; fileRef = 328C67393F218B11F1EE8B26 /* LaunchScreen.storyboard */; };
 		27D53A540E152CFE9BFBF306 /* Security.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = D0A3C2CD1E408668C59A6FC6 /* Security.framework */; };
@@ -22,6 +23,7 @@
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
+		A1B2C3D4E5F60718293A4B5C /* PrivacyInfo.xcprivacy */ = {isa = PBXFileReference; lastKnownFileType = text.xml; path = PrivacyInfo.xcprivacy; sourceTree = "<group>"; };
 		0341BFF664F02B330397150B /* lib.rs */ = {isa = PBXFileReference; path = lib.rs; sourceTree = "<group>"; };
 		0BA1E2653AE439F88AAE275D /* MetalKit.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = MetalKit.framework; path = System/Library/Frameworks/MetalKit.framework; sourceTree = SDKROOT; };
 		1E5911A84A2B45418E048C79 /* bindings.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = bindings.h; sourceTree = "<group>"; };
@@ -97,6 +99,7 @@
 			children = (
 				5EE866349B81EE3D424D7242 /* Info.plist */,
 				5FDD478563987F028A3B90BB /* pengegave-app_iOS.entitlements */,
+				A1B2C3D4E5F60718293A4B5C /* PrivacyInfo.xcprivacy */,
 			);
 			path = "pengegave-app_iOS";
 			sourceTree = "<group>";
@@ -211,6 +214,7 @@
 				416D6F74EB318AD982B567DA /* Assets.xcassets in Resources */,
 				18D4512A49CCD9843BF4F701 /* LaunchScreen.storyboard in Resources */,
 				E3B9192DF94F788A4A3C756F /* assets in Resources */,
+				B1B2C3D4E5F60718293A4B5C /* PrivacyInfo.xcprivacy in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
