@@ -47,6 +47,49 @@ every device logged in to it, inside the app.
 The same answers are in the app's privacy manifest
 (`native/gen/apple/pengegave-app_iOS/PrivacyInfo.xcprivacy`); change both together.
 
+## Store text (Norwegian Bokmål)
+
+Primary language: Norwegian Bokmål. Limits checked: name 30, subtitle 30, promotional text 170,
+keywords 100 characters.
+
+| Field | Text |
+|---|---|
+| Name | Pengegave |
+| Subtitle | Pengegaver du kan pakke inn |
+| Promotional text | Gi penger som en ekte gave: lag et gavekort med QR-kode, la mottakeren pakke opp gaven på telefonen, og få beskjed når den er åpnet. |
+| Keywords | gavekort,penger,QR,julegave,bursdag,konfirmasjon,bryllup,spleis,dåp,morsdag,farsdag,innpakning |
+| Category | Lifestyle (secondary: none) |
+
+Keywords leave out "Vipps" on purpose: other companies' trademarks in keywords break
+guideline 2.3.7. The description names Vipps only to say how the money moves, and says the app
+is not made by or tied to Vipps.
+
+**Description** (1204 of 4000 characters):
+
+```text
+Pengegave gjør pengegaven til noe du kan pakke inn og gi bort.
+
+Lag gaven i appen: skriv hvem den er til, hvor mye du vil gi og en hilsen, og velg gavepapir. Du får et gavekort med en QR-kode som du kan skrive ut, legge i en konvolutt eller sende som lenke.
+
+Mottakeren skanner koden med kameraet og pakker opp gaven på telefonen, med animasjon og lyd. Mottakeren trenger ingen app og ingen konto.
+
+Du får et varsel i det øyeblikket gaven åpnes. Da sender du pengene selv i Vipps, og merker gaven som sendt.
+
+SPLEIS
+Flere kan gi en gave sammen. Del en lenke, så legger hver giver inn sitt eget beløp. Ingen ser hva de andre ga, og summen vises først når gaven er åpnet.
+
+TIL ALLE ANLEDNINGER
+Jul, bursdag, konfirmasjon, bryllup, dåp, morsdag, farsdag og mer, hver med sitt eget gavepapir. Gaven kan låses til en dato, så den ikke kan åpnes før julaften.
+
+TRYGT OG PRIVAT
+• Pengegave flytter aldri penger og ser aldri kontoen din. Pengene sender du selv.
+• Ingen konto er nødvendig. Logger du inn, lagres ikke e-postadressen din, bare en kodet verdi.
+• Varselet inneholder ingen navn eller beløp.
+• Ingen reklame, ingen sporing og ingen analyseverktøy.
+
+Pengegave er ikke laget av eller knyttet til Vipps.
+```
+
 ## App Review Information
 
 **Sign-in required:** No. Everything can be tested without an account; login (email + code)
@@ -78,8 +121,8 @@ only syncs gifts between devices, so no demo account is needed.
       tap the push.
 - [ ] Screenshots: 6.9" iPhone (1320×2868) required; iPad only if iPad stays supported
       (the app is universal today, so App Store Connect asks for 13" iPad shots too).
-- [ ] Description, keywords, promotional text, category (Lifestyle or Finance → pick Lifestyle:
-      no money moves in the app), age rating questionnaire (all "None" → 4+).
+- [x] Description, keywords, promotional text, category (see Store text above).
+- [ ] Age rating questionnaire (all "None" → 4+).
 - [ ] Copyright line, contact info for App Review (name, phone, email).
 - [ ] Export compliance: answered in Info.plist (`ITSAppUsesNonExemptEncryption = false`).
 - [ ] Availability: Norway (Vipps is Norwegian; the UI is Norwegian only).
