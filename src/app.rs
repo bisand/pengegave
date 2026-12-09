@@ -78,7 +78,19 @@ pub fn router(limit: &crate::Limit, login: &crate::Limit) -> Router<AppState> {
             get(|| async { info_page("Personvern", PRIVACY) }),
         )
         .route("/hjelp", get(|| async { info_page("Hjelp", HELP) }))
-        .route("/sw.js", get(|| asset("text/javascript", "no-cache", SW)))
+        .route(
+            "/sw.js",
+            get(|| async {
+                // The worker runs under its script's CSP: without connect-src every fetch fails
+                // and each page load shows "Du er uten nett".
+                let mut res = asset("text/javascript", "no-cache", SW).await;
+                res.headers_mut().insert(
+                    header::CONTENT_SECURITY_POLICY,
+                    header::HeaderValue::from_static("default-src 'none'; connect-src 'self'"),
+                );
+                res
+            }),
+        )
         .route(
             "/boot.js",
             get(|| asset("text/javascript", "no-cache", BOOT)),
