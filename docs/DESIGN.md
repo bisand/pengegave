@@ -9,39 +9,57 @@ The recipient page (`/g/{token}`) is the show: themed, animated, the gift's own 
 The giver app is the quiet side of the same gift. It borrows only one thing from the
 show, the gift's wrapping paper, so each gift is recognisable at a glance.
 
-## Tokens
+## Tokens and themes
 
-A violet present on a neutral page: white gift tags, plum ink, a violet ribbon and
-tangerine for the one state that needs the giver. Dark mode is a violet night. Bright
-but grown-up: solid colours, no gradients or confetti. The page stays neutral on purpose:
-a yellow page with a violet/blue field reads as a Swedish flag.
+The app's colours come from daisyUI's themes (MIT): only the colour values, converted from
+oklch to hex in `design::THEMES`. No Tailwind, no daisyUI classes, no build step.
+`design::theme_css()` writes them out as this app's tokens. "Som telefonen" wears
+`emerald` in light and `dim` in dark; Innstillinger → Fargetema pins any listed theme per
+device (cookie `pg_utseende`, body class `farge-{key}`).
 
-| Token | Light | Dark | Use |
-|---|---|---|---|
-| `--blekk` (ink) | `#2b1338` | `#fff6e0` | Text |
-| `--papp` (page) | `#f6f4fa` | `#1a1230` | Page background, theme-color |
-| `--lapp` (gift tag) | `#ffffff` | `#2a2048` | Raised surfaces |
-| `--band` (ribbon) | `#5b2ee6` | `#a98bff` | Primary buttons, step numbers, the home present |
-| `--knapptekst` | `#ffffff` | `#1a1230` | Text on violet |
-| `--sol` (tangerine) | `#ff7a2f` | `#ff9a5a` | "Åpnet! Send pengene" and focus rings |
-| `--gronn` (done) | `#0b7a5d` | `#3ddbb0` | Sent, confirmations |
-| `--dempet` (muted) | `#6e5a78` | `#b8a9d9` | Secondary text |
+| Token | daisyUI colour | Use |
+|---|---|---|
+| `--blekk` | base-content | Text, focus ring, selected pill |
+| `--papp` | base-200 | Page background, theme-color |
+| `--lapp` | base-100 | Raised surfaces |
+| `--band` / `--knapptekst` | primary / primary-content | Primary buttons, step numbers |
+| `--sol` / `--pa-sol` | warning / warning-content | "Åpnet! Send pengene": pill, list row, the header's ribbon |
+| `--gronn` / `--pa-gronn` | success / success-content | Sent, confirmations |
+| `--fare` / `--pa-fare` | error / error-content | Destructive buttons, error boxes |
+| `--natt` / `--pa-natt` | neutral / neutral-content | The home header |
+| `--dempet` | base-content mixed toward base-100 | Secondary text, placeholders (≥ 4.5:1) |
+| `--kant` | base-content mixed toward base-100 | Input and secondary button borders (≥ 3:1) |
 
-The one loud element is the home screen's header: a violet present with a lid, one
-gold ribbon and bow (fixed gold in both looks, like the gold gift icons), "Gavene dine" written on its gift tag with how many gifts wait.
+A theme is listed only if every pair above passes WCAG 2.2 AA (4.5:1 for text on both
+`--papp` and `--lapp`, and for each fill with its content colour). 20 of daisyUI 5.8's 35
+themes pass; the rest (dark, cupcake, bumblebee, corporate, retro, valentine, garden,
+pastel, black, autumn, business, winter, caramellatte, abyss, silk) are left out. Status
+colours are always a fill with its content colour, never coloured text on the page, and
+never the only signal: a waiting gift also sorts first and says so in bold.
+
+The one loud element is the home screen's header: a night-coloured box lid seen from
+above with one ribbon and a flat bow in the theme's warning colour, "Gavene dine" and how many gifts wait.
 One ribbon, never a cross: a cross on a coloured field reads as a flag.
-Everything else stays calm so the tangerine "needs you" marker stands out.
 
-Look: the phone's light/dark setting by default; Innstillinger → Utseende can pin
-light or dark per device (cookie `pg_utseende`, `.utseende-lys` / `.utseende-mork`).
+Focus is one 3px ring in the text colour on every page, the gift page included.
+Text sizes are in rem so the reader's own text size setting applies. Touch targets are
+at least 44px.
 
 Type: Fraunces 72pt Soft (OFL, `static/fonts/`), a warm, softly rounded serif, for
 headings, names on tags and amounts; it is also the printed card's and the recipient
 page's face, so app, card and unwrapping read as one gift. `system-ui` for running text
 and buttons. Scale from 17px: 14 / 17 / 20 / 34 / 48. Amounts use tabular lining figures.
 
-Radii follow hierarchy, not one value: 20px for the gift tag and the home present,
+Radii follow hierarchy, not one value: 20px for the gift tag and the home header,
 14px for buttons and inputs, 999px for status pills.
+
+## The unwrapping
+
+The recipient page is the show, in CSS only. Waiting: the box hops now and then, stars
+twinkle. Opened, one sequence of about four seconds: the box shakes harder and harder and
+squashes, the lid spins off, light and rotating rays pour out, confetti fountains up in two
+waves and rains over the whole screen, the card rises out of the box with a gold glint and
+the amount pops. `prefers-reduced-motion` skips all of it and shows the card at once.
 
 ## Layout
 
@@ -54,7 +72,7 @@ Radii follow hierarchy, not one value: 20px for the gift tag and the home presen
 │ ▓  │ Til Phillip             │       │
 │ ▓  │ fra Ola og Kari         │       │
 │ ▓  └─────────────────────────┘       │
-│ ● Åpnet – send pengene                │  status pill (ribbon red when waiting)
+│ ● Åpnet – send pengene                │  status pill (gold when waiting)
 │ 2 500 kr                              │  the amount, largest type on the page
 │ 1  Kopier beløpet         [Kopier]    │  a real sequence, so numbered
 │ 2  Åpne Vipps, send til Phillip       │

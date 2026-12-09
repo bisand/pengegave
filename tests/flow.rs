@@ -1310,7 +1310,7 @@ async fn look_follows_the_phone_unless_chosen(db: PgPool) {
         &app,
         "/app/innstillinger",
         Some(&me),
-        "utseende=mork&dager=30",
+        "utseende=dim&dager=30",
     )
     .await;
     assert_eq!(
@@ -1318,12 +1318,12 @@ async fn look_follows_the_phone_unless_chosen(db: PgPool) {
         (StatusCode::SEE_OTHER, "/app/innstillinger?lagret=1")
     );
     let look = look.unwrap().split(';').next().unwrap().to_string();
-    assert_eq!(look, "pg_utseende=mork");
+    assert_eq!(look, "pg_utseende=dim");
     let both = format!("{me}; {look}");
     let (_, home) = page(&app, "/app", Some(&both)).await;
-    assert!(home.contains("<body class=\"app utseende-mork\">"));
+    assert!(home.contains("<body class=\"app farge-dim\">"));
     assert!(
-        home.contains("content=\"#1a1230\">"),
+        home.contains("content=\"#242933\">"),
         "one theme-color, the dark one"
     );
     // Anything else falls back to following the phone.
@@ -1392,7 +1392,7 @@ async fn every_page_links_the_current_icons(db: PgPool) {
     }
     for uri in ["/app", "/personvern", "/app/skann", "/g/finnesikke"] {
         let (_, body) = page(&app, uri, None).await;
-        assert!(body.contains("/ikon.svg?v=2"), "{uri}");
+        assert!(body.contains("/ikon.svg?v=3"), "{uri}");
         assert!(body.contains("rel=\"apple-touch-icon\""), "{uri}");
     }
 }

@@ -26,20 +26,8 @@ const CSP: &str = "default-src 'none'; style-src 'self'; img-src 'self'; font-sr
                    form-action 'self'; frame-ancestors 'none'; base-uri 'none'";
 const HEAD: &str = "<link rel=\"manifest\" href=\"/manifest.webmanifest\">\
                     <script type=\"module\" src=\"/boot.js\"></script>";
-/// Page background, light and dark (`--papp` in the CSS), for the browser and status bar.
-const BG_LIGHT: &str = "#f6f4fa";
-const BG_DARK: &str = "#1a1230";
-
-/// The bow on the home present, in gold: boxy loops with a fold across them, a small knot
-/// and thin tails. Drawn as the left half, mirrored for the right.
-const BOW: &str = "<svg class=\"sloyfe-hode\" viewBox=\"0 0 120 80\" aria-hidden=\"true\">\
-<defs><linearGradient id=\"sloyfe-gull\" x1=\"0\" y1=\"8\" x2=\"0\" y2=\"74\" gradientUnits=\"userSpaceOnUse\"><stop offset=\"0\" stop-color=\"#fbe6a2\"/><stop offset=\".45\" stop-color=\"#e6b85a\"/><stop offset=\"1\" stop-color=\"#c08a2e\"/></linearGradient><linearGradient id=\"sloyfe-mork\" x1=\"0\" y1=\"8\" x2=\"0\" y2=\"74\" gradientUnits=\"userSpaceOnUse\"><stop offset=\"0\" stop-color=\"#b88a35\"/><stop offset=\"1\" stop-color=\"#7e5718\"/></linearGradient></defs>\
-<g><path fill=\"url(#sloyfe-mork)\" d=\"M55 36C51 51 43 64 31 76l8 2C50 66 57 51 61 37z\"/><path fill=\"url(#sloyfe-gull)\" d=\"M55 36C50 50 42 63 31 76l5 0C47 64 54 50 58 37z\"/><path fill=\"url(#sloyfe-gull)\" d=\"M57 25C46 14 30 5 19 5 11 5 8 13 8 27s3 22 11 22c10 0 26-6 38-14z\"/><path fill=\"url(#sloyfe-mork)\" d=\"M57 27C45 24 31 21 18 22c-2 4-2 10 0 13 13 0 27-1 39-4z\"/><path fill=\"url(#sloyfe-gull)\" d=\"M57 29c-13-1-26-1-38 0 12 1 26 2 38 1z\"/><path fill=\"#fff\" opacity=\".45\" d=\"M50 18C40 12 28 8 20 8c-5 0-8 3-9 9 3-4 6-6 10-6 9 0 19 3 29 7z\"/></g>\
-<g transform=\"translate(120 0) scale(-1 1)\"><path fill=\"url(#sloyfe-mork)\" d=\"M55 36C51 51 43 64 31 76l8 2C50 66 57 51 61 37z\"/><path fill=\"url(#sloyfe-gull)\" d=\"M55 36C50 50 42 63 31 76l5 0C47 64 54 50 58 37z\"/><path fill=\"url(#sloyfe-gull)\" d=\"M57 25C46 14 30 5 19 5 11 5 8 13 8 27s3 22 11 22c10 0 26-6 38-14z\"/><path fill=\"url(#sloyfe-mork)\" d=\"M57 27C45 24 31 21 18 22c-2 4-2 10 0 13 13 0 27-1 39-4z\"/><path fill=\"url(#sloyfe-gull)\" d=\"M57 29c-13-1-26-1-38 0 12 1 26 2 38 1z\"/><path fill=\"#fff\" opacity=\".45\" d=\"M50 18C40 12 28 8 20 8c-5 0-8 3-9 9 3-4 6-6 10-6 9 0 19 3 29 7z\"/></g>\
-<rect fill=\"url(#sloyfe-mork)\" x=\"52\" y=\"21\" width=\"16\" height=\"18\" rx=\"5\"/><rect fill=\"url(#sloyfe-gull)\" x=\"54\" y=\"21\" width=\"12\" height=\"17\" rx=\"4\"/></svg>";
-
-/// The device's chosen look: "auto" (follow the phone), "lys" or "mork". A cookie, so it
-/// needs no account and no script.
+/// The device's colour theme: a key in `design::THEMES`, or absent to follow the phone.
+/// A cookie, so it needs no account and no script.
 const LOOK_COOKIE: &str = "pg_utseende";
 
 tokio::task_local! {
@@ -55,7 +43,15 @@ async fn look_scope(req: axum::extract::Request, next: axum::middleware::Next) -
         .filter_map(|v| v.to_str().ok())
         .flat_map(|v| v.split(';'))
         .find_map(|c| c.trim().strip_prefix(LOOK_COOKIE)?.strip_prefix('='))
-        .and_then(|v| ["lys", "mork"].into_iter().find(|l| *l == v))
+        // "lys" and "mork" are cookies from before there were themes.
+        .and_then(|v| {
+            design::theme(match v {
+                "lys" => design::LIGHT,
+                "mork" => design::DARK,
+                v => v,
+            })
+        })
+        .map(|t| t.key)
         .unwrap_or("auto");
     LOOK.scope(look, next.run(req)).await
 }
@@ -150,8 +146,8 @@ const ICON_180: &[u8] = include_bytes!("../static/ikon-180.png");
 const ICON_512: &[u8] = include_bytes!("../static/ikon-512.png");
 const MANIFEST: &[u8] =
     br##"{"name":"Pengegave","short_name":"Pengegave","start_url":"/app","scope":"/",
-"display":"standalone","background_color":"#f6f4fa","theme_color":"#f6f4fa","lang":"nb",
-"icons":[{"src":"/ikon.svg?v=2","sizes":"any","type":"image/svg+xml","purpose":"any"},\n{"src":"/ikon-512.png?v=2","sizes":"512x512","type":"image/png","purpose":"any maskable"}]}"##;
+"display":"standalone","background_color":"#e8e8e8","theme_color":"#e8e8e8","lang":"nb",
+"icons":[{"src":"/ikon.svg?v=3","sizes":"any","type":"image/svg+xml","purpose":"any"},\n{"src":"/ikon-512.png?v=3","sizes":"512x512","type":"image/png","purpose":"any maskable"}]}"##;
 
 async fn asset(kind: &'static str, cache: &'static str, body: &'static [u8]) -> Response {
     let cache = if cache == "no-cache" {
@@ -215,7 +211,7 @@ telefonen din for varsler. Selve varselet inneholder bare et gavenummer, ingen n
 kontoen, men som ikke kan gjøres om til adressen. Innloggingskoden og gavekort du ber om på e-post, \
 sendes gjennom vår egen e-posttjeneste. E-posten og adressen slettes der etter 30 dager. \
 Adresser som ikke kan ta imot e-post, huskes bare som en kodet verdi.</li>\
-<li><strong>Utseende.</strong> Velger du lyst eller mørkt utseende, huskes valget i en informasjonskapsel.</li></ul>\
+<li><strong>Utseende.</strong> Velger du et fargetema, huskes valget i en informasjonskapsel.</li></ul>\
 <p>Den som åpner en gave, trenger ingen konto. Telefonen får en nøkkel som over, og gaven knyttes til den, \
 så du finner den igjen under Mottatt. Giverne ser bare at og når gaven ble åpnet, ikke hvem som åpnet den. \
 En mottatt gave forsvinner når giverne sletter den.</p>\
@@ -307,19 +303,19 @@ fn shell(title: &str, bar: &str, main: &str) -> Response {
         StatusCode::OK,
         &layout_with_head(
             title,
-            match look() {
-                "lys" => "app utseende-lys",
-                "mork" => "app utseende-mork",
-                _ => "app",
+            &match design::theme(look()) {
+                Some(t) => format!("app farge-{}", t.key),
+                None => "app".to_string(),
             },
             &format!(
                 "{HEAD}{}",
-                match look() {
-                    "lys" => format!("<meta name=\"theme-color\" content=\"{BG_LIGHT}\">"),
-                    "mork" => format!("<meta name=\"theme-color\" content=\"{BG_DARK}\">"),
-                    _ => format!(
-                        "<meta name=\"theme-color\" content=\"{BG_LIGHT}\" media=\"(prefers-color-scheme: light)\">\
-                         <meta name=\"theme-color\" content=\"{BG_DARK}\" media=\"(prefers-color-scheme: dark)\">"
+                match design::theme(look()) {
+                    Some(t) => format!("<meta name=\"theme-color\" content=\"{}\">", t.page),
+                    None => format!(
+                        "<meta name=\"theme-color\" content=\"{}\" media=\"(prefers-color-scheme: light)\">\
+                         <meta name=\"theme-color\" content=\"{}\" media=\"(prefers-color-scheme: dark)\">",
+                        design::theme(design::LIGHT).map_or("", |t| t.page),
+                        design::theme(design::DARK).map_or("", |t| t.page),
                     ),
                 }
             ),
@@ -513,8 +509,8 @@ async fn home(
         "Pengegave",
         "<span class=\"merke\">Pengegave</span>",
         &format!(
-            "<section class=\"pakkehode\">{BOW}\
-             <div class=\"lapp-kort\"><h1>Gavene dine</h1>{tag}</div></section>{tabs}{list}<a class=\"knapp\" href=\"/app/ny\">Lag en ny gave</a>{push}{account}{settings}<p class=\"konto\">{INFO_LINKS}</p>"
+            "<section class=\"pakkehode\">{bow}<h1>Gavene dine</h1>{tag}</section>{tabs}{list}<a class=\"knapp\" href=\"/app/ny\">Lag en ny gave</a>{push}{account}{settings}<p class=\"konto\">{INFO_LINKS}</p>",
+            bow = crate::page::BOW,
         ),
     ))
 }
@@ -640,8 +636,8 @@ fn gift_form(f: &GiftForm, error: &str) -> String {
         from = esc(&f.from_label),
         amount = esc(&f.amount_nok),
         message = esc(&f.message),
-        themes = choices("theme", &occasions(), &f.theme, false),
-        wrappings = choices("wrapping", &papers(), &f.wrapping, true),
+        themes = choices("theme", &occasions(), &f.theme, ""),
+        wrappings = choices("wrapping", &papers(), &f.wrapping, "papir-"),
         open = if f.spleis.is_empty() { "" } else { " open" },
         checked = if f.spleis.is_empty() { "" } else { " checked" },
         min = esc(&f.min_nok),
@@ -658,8 +654,8 @@ fn papers() -> Vec<(&'static str, &'static str)> {
     design::PAPERS.iter().map(|p| (p.key, p.name)).collect()
 }
 
-/// Radio pills; `swatch` adds a sample of the wrapping paper.
-fn choices(name: &str, options: &[(&str, &str)], chosen: &str, swatch: bool) -> String {
+/// Radio pills; `swatch` is the class prefix of a colour sample ("papir-", "farge-"), or empty.
+fn choices(name: &str, options: &[(&str, &str)], chosen: &str, swatch: &str) -> String {
     let chosen = options
         .iter()
         .find(|o| o.0 == chosen)
@@ -671,10 +667,10 @@ fn choices(name: &str, options: &[(&str, &str)], chosen: &str, swatch: bool) -> 
             format!(
                 "<label><input type=\"radio\" name=\"{name}\" value=\"{key}\"{c}>{s}{label}</label>",
                 c = if *key == chosen { " checked" } else { "" },
-                s = if swatch {
-                    format!("<span class=\"prove papir-{key}\"></span>")
-                } else {
+                s = if swatch.is_empty() {
                     String::new()
+                } else {
+                    format!("<span class=\"prove {swatch}{key}\"></span>")
                 },
             )
         })
@@ -893,22 +889,25 @@ async fn settings_page(s: &AppState, dev: &Device, notice: &str) -> ApiResult<Re
         .await?
         .map(|d| d.to_string())
         .unwrap_or_default();
-    let looks = choices(
-        "utseende",
-        &[
-            ("auto", "Som telefonen"),
-            ("lys", "Lyst"),
-            ("mork", "Mørkt"),
-        ],
-        look(),
-        false,
+    // daisyUI's own names, capitalised: "Emerald", "Dim".
+    let names: Vec<String> = design::THEMES
+        .iter()
+        .map(|t| t.key[..1].to_uppercase() + &t.key[1..])
+        .collect();
+    let mut themes = vec![("auto", "Som telefonen")];
+    themes.extend(
+        design::THEMES
+            .iter()
+            .zip(&names)
+            .map(|(t, n)| (t.key, n.as_str())),
     );
+    let looks = choices("utseende", &themes, look(), "farge-");
     Ok(page(
         "Innstillinger",
         &format!(
             "<h1>Innstillinger</h1>{notice}\
              <form class=\"skjema\" method=\"post\" action=\"/app/innstillinger\">\
-             <fieldset><legend>Utseende</legend><div class=\"valg\">{looks}</div></fieldset>\
+             <fieldset><legend>Fargetema</legend><div class=\"valg\">{looks}</div></fieldset>\
              <label for=\"dager\">Flytt gaver til arkivet automatisk, så mange dager etter at pengene er sendt</label>\
              <input id=\"dager\" name=\"dager\" type=\"number\" inputmode=\"numeric\" min=\"1\" max=\"3650\" value=\"{days}\">\
              <p class=\"hint\">La feltet stå tomt for å arkivere selv. Arkiverte gaver beholdes til du sletter dem.</p>\
@@ -950,7 +949,7 @@ async fn save_settings(
         };
     }
     // Redirect, so the next page already wears the new look.
-    let look = ["lys", "mork"].into_iter().find(|l| *l == f.utseende);
+    let look = design::theme(&f.utseende).map(|t| t.key);
     let cookie = match look {
         Some(l) => format!(
             "{LOOK_COOKIE}={l}; Path=/; Max-Age={}; SameSite=Lax",
@@ -1040,9 +1039,9 @@ async fn card_page(
              <fieldset><legend>Størrelse</legend><div class=\"valg\">{sizes}</div></fieldset>\
              <button class=\"knapp sekundar\">Vis kortet med disse valgene</button></form>\
              <p class=\"dempet\">Anledning og gavepapir gjelder også når {to} åpner gaven.</p>",
-            themes = choices("theme", &occasions(), &g.theme, false),
-            papers = choices("wrapping", &papers(), &g.wrapping, true),
-            sizes = choices("storrelse", &sizes, size.0, false),
+            themes = choices("theme", &occasions(), &g.theme, ""),
+            papers = choices("wrapping", &papers(), &g.wrapping, "papir-"),
+            sizes = choices("storrelse", &sizes, size.0, ""),
         )
     } else {
         "<p class=\"dempet\">Gaven er åpnet, så designet ligger fast.</p>".to_string()

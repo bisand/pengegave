@@ -213,6 +213,166 @@ pub fn occasion_css() -> String {
     })
 }
 
+/// A colour theme for the giver app: a daisyUI theme's colours (MIT) as this app's tokens,
+/// converted from oklch to hex. Only the themes whose text pairs pass WCAG AA are listed;
+/// see "Themes" in docs/DESIGN.md before adding one.
+pub struct Theme {
+    pub key: &'static str,
+    pub dark: bool,
+    vars: &'static str,
+    /// The page background (`--papp`), for the browser's theme-color.
+    pub page: &'static str,
+}
+
+/// What "Som telefonen" wears in light and in dark.
+pub const LIGHT: &str = "emerald";
+pub const DARK: &str = "dim";
+
+pub const THEMES: &[Theme] = &[
+    Theme {
+        key: "light",
+        dark: false,
+        vars: "--blekk:#18181b;--papp:#f8f8f8;--lapp:#ffffff;--band:#422ad5;--knapptekst:#e0e7ff;--sol:#fcb700;--pa-sol:#793205;--gronn:#00d390;--pa-gronn:#004c39;--fare:#ff627d;--pa-fare:#4d0218;--natt:#09090b;--pa-natt:#e4e4e7;--dempet:#69696b;--kant:#8b8b8d",
+        page: "#f8f8f8",
+    },
+    Theme {
+        key: "emerald",
+        dark: false,
+        vars: "--blekk:#333c4d;--papp:#e8e8e8;--lapp:#ffffff;--band:#66cc8a;--knapptekst:#223d30;--sol:#ffbe00;--pa-sol:#000000;--gronn:#00a96e;--pa-gronn:#000000;--fare:#ff5861;--pa-fare:#000000;--natt:#333c4d;--pa-natt:#f9fafb;--dempet:#5c6371;--kant:#7a808b",
+        page: "#e8e8e8",
+    },
+    Theme {
+        key: "synthwave",
+        dark: true,
+        vars: "--blekk:#a1b1ff;--papp:#120b3d;--lapp:#09002f;--band:#f861b4;--knapptekst:#500323;--sol:#fede1c;--pa-sol:#733e0a;--gronn:#00d3bb;--pa-gronn:#002d2c;--fare:#ec8c78;--pa-fare:#201047;--natt:#422ad5;--pa-natt:#c6d2ff;--dempet:#747cc1;--kant:#5d62a1",
+        page: "#120b3d",
+    },
+    Theme {
+        key: "cyberpunk",
+        dark: false,
+        vars: "--blekk:#000000;--papp:#f7e83a;--lapp:#fff248;--band:#ff6596;--knapptekst:#180408;--sol:#ffbe00;--pa-sol:#000000;--gronn:#00a96e;--pa-gronn:#000000;--fare:#ff5861;--pa-fare:#000000;--natt:#111a3b;--pa-natt:#fff248;--dempet:#66611d;--kant:#8c8528",
+        page: "#f7e83a",
+    },
+    Theme {
+        key: "halloween",
+        dark: true,
+        vars: "--blekk:#cdcdcd;--papp:#0b0908;--lapp:#1b1816;--band:#ff8f00;--knapptekst:#131616;--sol:#d97708;--pa-sol:#110500;--gronn:#18a34a;--pa-gronn:#000a02;--fare:#f35248;--pa-fare:#140202;--natt:#2f1b05;--pa-natt:#d2ccc7;--dempet:#868584;--kant:#6b6968",
+        page: "#0b0908",
+    },
+    Theme {
+        key: "forest",
+        dark: true,
+        vars: "--blekk:#cac9c9;--papp:#161212;--lapp:#1b1717;--band:#1fb854;--knapptekst:#000000;--sol:#ffbe00;--pa-sol:#000000;--gronn:#00a96e;--pa-gronn:#000000;--fare:#ff5861;--pa-fare:#000000;--natt:#19362d;--pa-natt:#cdd3d1;--dempet:#848282;--kant:#6a6767",
+        page: "#161212",
+    },
+    Theme {
+        key: "aqua",
+        dark: true,
+        vars: "--blekk:#b8e6fe;--papp:#162455;--lapp:#1a368b;--band:#13ecf3;--knapptekst:#015355;--sol:#d97708;--pa-sol:#431700;--gronn:#18a34a;--pa-gronn:#000a02;--fare:#ff7265;--pa-fare:#180403;--natt:#05176c;--pa-natt:#90baff;--dempet:#88b1dc;--kant:#698ec5",
+        page: "#162455",
+    },
+    Theme {
+        key: "lofi",
+        dark: false,
+        vars: "--blekk:#000000;--papp:#f5f5f5;--lapp:#ffffff;--band:#0d0d0d;--knapptekst:#ffffff;--sol:#ffce69;--pa-sol:#170f04;--gronn:#69fec3;--pa-gronn:#04160e;--fare:#ff9181;--pa-fare:#180706;--natt:#000000;--pa-natt:#ffffff;--dempet:#666666;--kant:#8c8c8c",
+        page: "#f5f5f5",
+    },
+    Theme {
+        key: "fantasy",
+        dark: false,
+        vars: "--blekk:#1f2937;--papp:#e8e8e8;--lapp:#ffffff;--band:#6d0076;--knapptekst:#e3cee4;--sol:#ffbe00;--pa-sol:#000000;--gronn:#00a96e;--pa-gronn:#000000;--fare:#ff5861;--pa-fare:#000000;--natt:#1f2937;--pa-natt:#cdd0d3;--dempet:#575e69;--kant:#797f87",
+        page: "#e8e8e8",
+    },
+    Theme {
+        key: "wireframe",
+        dark: false,
+        vars: "--blekk:#161616;--papp:#f5f5f5;--lapp:#ffffff;--band:#d4d4d4;--knapptekst:#242424;--sol:#963b00;--pa-sol:#fde484;--gronn:#006044;--pa-gronn:#a3f2ce;--fare:#9d0410;--pa-fare:#fec8c8;--natt:#d4d4d4;--pa-natt:#242424;--dempet:#686868;--kant:#8a8a8a",
+        page: "#f5f5f5",
+    },
+    Theme {
+        key: "luxury",
+        dark: true,
+        vars: "--blekk:#dca54d;--papp:#171618;--lapp:#09090b;--band:#ffffff;--knapptekst:#161616;--sol:#e2d563;--pa-sol:#121003;--gronn:#87d03a;--pa-gronn:#061001;--fare:#ff6f6f;--pa-fare:#160404;--natt:#331800;--pa-natt:#ffe7a4;--dempet:#a77e3c;--kant:#7d5f2f",
+        page: "#171618",
+    },
+    Theme {
+        key: "dracula",
+        dark: true,
+        vars: "--blekk:#f8f8f3;--papp:#232530;--lapp:#282a36;--band:#ff79c6;--knapptekst:#16050e;--sol:#f1fa8c;--pa-sol:#141507;--gronn:#51fa7b;--pa-gronn:#021505;--fare:#ff5555;--pa-fare:#160202;--natt:#414558;--pa-natt:#d6d7db;--dempet:#909194;--kant:#7b7c81",
+        page: "#232530",
+    },
+    Theme {
+        key: "cmyk",
+        dark: false,
+        vars: "--blekk:#161616;--papp:#eeeeee;--lapp:#ffffff;--band:#45aeee;--knapptekst:#020b13;--sol:#ee8134;--pa-sol:#130601;--gronn:#823290;--pa-gronn:#e6d5e9;--fare:#e93f33;--pa-fare:#130101;--natt:#1a1a1a;--pa-natt:#cbcbcb;--dempet:#686868;--kant:#7f7f7f",
+        page: "#eeeeee",
+    },
+    Theme {
+        key: "acid",
+        dark: false,
+        vars: "--blekk:#000000;--papp:#eeeeee;--lapp:#f8f8f8;--band:#ff00ff;--knapptekst:#180017;--sol:#ffe200;--pa-sol:#161200;--gronn:#00ff8a;--pa-gronn:#001607;--fare:#ff0000;--pa-fare:#190000;--natt:#140151;--pa-natt:#c7cadc;--dempet:#636363;--kant:#898989",
+        page: "#eeeeee",
+    },
+    Theme {
+        key: "lemonade",
+        dark: false,
+        vars: "--blekk:#151614;--papp:#e1e6d9;--lapp:#f8fdef;--band:#419400;--knapptekst:#010800;--sol:#d7d3b0;--pa-sol:#11100c;--gronn:#b9dbc6;--pa-gronn:#0d110e;--fare:#efc6c2;--pa-fare:#140e0e;--natt:#343300;--pa-natt:#d2d3c7;--dempet:#646760;--kant:#7b7e76",
+        page: "#e1e6d9",
+    },
+    Theme {
+        key: "night",
+        dark: true,
+        vars: "--blekk:#c9cbd0;--papp:#0c1425;--lapp:#0f172a;--band:#3abdf7;--knapptekst:#010d15;--sol:#f4bf51;--pa-sol:#140d02;--gronn:#2fd4bf;--pa-gronn:#01100d;--fare:#fb7085;--pa-fare:#150406;--natt:#1e293b;--pa-natt:#cdd0d4;--dempet:#7e838d;--kant:#636874",
+        page: "#0c1425",
+    },
+    Theme {
+        key: "coffee",
+        dark: true,
+        vars: "--blekk:#c59f61;--papp:#1e151d;--lapp:#261b25;--band:#db924c;--knapptekst:#110802;--sol:#ffd260;--pa-sol:#161003;--gronn:#9db787;--pa-gronn:#090c07;--fare:#fc9581;--pa-fare:#150806;--natt:#120c12;--pa-natt:#c9c7c9;--dempet:#a58555;--kant:#856a49",
+        page: "#1e151d",
+    },
+    Theme {
+        key: "dim",
+        dark: true,
+        vars: "--blekk:#b2ccd6;--papp:#242933;--lapp:#2a303c;--band:#9fe88d;--knapptekst:#091307;--sol:#efd057;--pa-sol:#141003;--gronn:#62efbd;--pa-gronn:#03140d;--fare:#ffae9b;--pa-fare:#160b09;--natt:#1c212b;--pa-natt:#b2ccd6;--dempet:#899da8;--kant:#6e7e89",
+        page: "#242933",
+    },
+    Theme {
+        key: "nord",
+        dark: false,
+        vars: "--blekk:#2e3440;--papp:#e5e9f0;--lapp:#eceff4;--band:#5e81ac;--knapptekst:#03060b;--sol:#ebcb8b;--pa-sol:#130f07;--gronn:#a3be8d;--pa-gronn:#0a0d07;--fare:#bf616a;--pa-fare:#0d0304;--natt:#4c566a;--pa-natt:#d8dee9;--dempet:#5e636d;--kant:#7a7f88",
+        page: "#e5e9f0",
+    },
+    Theme {
+        key: "sunset",
+        dark: true,
+        vars: "--blekk:#9fb9d0;--papp:#0e171e;--lapp:#121c22;--band:#ff865b;--knapptekst:#160603;--sol:#f1c892;--pa-sol:#140f08;--gronn:#addfad;--pa-gronn:#0b120b;--fare:#ffbbbd;--pa-fare:#160d0d;--natt:#1b262c;--pa-natt:#94a0a9;--dempet:#758a9c;--kant:#596a79",
+        page: "#0e171e",
+    },
+];
+
+pub fn theme(key: &str) -> Option<&'static Theme> {
+    THEMES.iter().find(|t| t.key == key)
+}
+
+/// The default pair on `.app`, then one `.farge-{key}` class per theme (later, so it wins).
+pub fn theme_css() -> String {
+    let rule = |sel: &str, t: &Theme| {
+        let scheme = if t.dark { "dark" } else { "light" };
+        format!("{sel}{{{};color-scheme:{scheme}}}", t.vars)
+    };
+    let default = |key| rule(".app", theme(key).expect("a listed theme"));
+    let mut css = format!(
+        "{}@media (prefers-color-scheme:dark){{{}}}",
+        default(LIGHT),
+        default(DARK)
+    );
+    for t in THEMES {
+        css += &rule(&format!(".farge-{}", t.key), t);
+    }
+    css
+}
+
 pub struct Card<'a> {
     pub to: &'a str,
     pub from: &'a str,
