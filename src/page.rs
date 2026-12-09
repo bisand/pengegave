@@ -137,8 +137,13 @@ pub(crate) fn layout_with_head(title: &str, class: &str, head: &str, main: &str)
 const ICON_LINKS: &str = "<link rel=\"icon\" href=\"/ikon.svg?v=2\" type=\"image/svg+xml\">\
      <link rel=\"apple-touch-icon\" href=\"/ikon-180.png?v=2\">";
 
-const BOX: &str =
-    "<span class=\"eske\"><span class=\"lokk\"><span class=\"sloyfe\"></span></span></span>";
+/// The bow; it takes the ribbon colour through `currentColor`.
+pub(crate) const BOW: &str = "<svg class=\"sloyfe\" viewBox=\"0 0 124 58\" aria-hidden=\"true\">\
+     <path fill=\"currentColor\" fill-rule=\"evenodd\" d=\"M62 52C46 18 6 2 6 27c0 23 36 27 56 25zM53 44C41 26 18 16 18 28c0 12 21 16 35 16z\"/>\
+     <g transform=\"translate(124 0) scale(-1 1)\"><path fill=\"currentColor\" fill-rule=\"evenodd\" d=\"M62 52C46 18 6 2 6 27c0 23 36 27 56 25zM53 44C41 26 18 16 18 28c0 12 21 16 35 16z\"/></g>\
+     <rect x=\"51\" y=\"36\" width=\"22\" height=\"20\" rx=\"7\" fill=\"currentColor\"/></svg>";
+
+const STARS: &str = "<span class=\"stjerner\" aria-hidden=\"true\"><span></span><span></span><span></span><span></span><span></span><span></span></span>";
 
 /// Without a login a received gift lives only in this browser's cookie.
 pub(crate) const KEEP_IT: &str = "<p class=\"behold\"><a href=\"/app/logg-inn\">Logg inn</a> for å ta vare på \
@@ -155,16 +160,17 @@ fn render(tok: &str, g: &PublicGift, signed_in: bool) -> String {
     );
     // The native app has no browser chrome: without these links an opened gift is a dead end.
     let back = "<header class=\"topp\"><a class=\"tilbake\" href=\"/app\">Gavene dine</a></header>";
+    let boks = format!("<span class=\"eske\"><span class=\"lokk\">{BOW}</span></span>");
     let main = if g.status == "created" {
         if g.locked_until().is_some() {
             format!(
-                "{motif}<h1>Til {to}</h1><div class=\"scene\"><span class=\"gave\">{BOX}</span></div>\
+                "{motif}<h1>Til {to}</h1><div class=\"scene\"><span class=\"gave\">{boks}</span></div>\
                  <p class=\"hint\">Denne gaven kan ikke åpnes ennå. Kom tilbake senere!</p>"
             )
         } else {
             format!(
                 "{motif}<h1>Til {to}</h1><form method=\"post\" action=\"/g/{tok}/open\">\
-                 <div class=\"scene\"><button class=\"gave vent\" aria-label=\"Åpne gaven\">{BOX}</button></div>\
+                 <div class=\"scene\">{STARS}<button class=\"gave vent\" aria-label=\"Åpne gaven\">{boks}</button></div>\
                  </form><p class=\"hint\">Trykk på gaven for å åpne den</p>",
                 tok = esc(tok),
             )
@@ -187,8 +193,8 @@ fn render(tok: &str, g: &PublicGift, signed_in: bool) -> String {
         };
         let confetti = "<span></span>".repeat(CONFETTI);
         format!(
-            "<div class=\"scene apnet\" aria-hidden=\"true\"><span class=\"lys\"></span>\
-             <span class=\"gave\">{BOX}</span><span class=\"konfetti\">{confetti}</span></div>\
+            "<div class=\"scene apnet\" aria-hidden=\"true\"><span class=\"straler\"></span><span class=\"lys\"></span>\
+             <span class=\"gave\">{boks}</span><span class=\"konfetti\">{confetti}</span></div>\
              <section class=\"kort\">{motif}<h1>Til {to}</h1>\
              <p class=\"belop\">{amount}</p>{from}{message}{sent}</section>\
              <a class=\"ferdig\" href=\"/app?vis=mottatt\">Ferdig</a>{keep}\
@@ -298,35 +304,39 @@ async fn motif(Path(file): Path<String>) -> Response {
         .into_response()
 }
 
-const CONFETTI: usize = 36;
+const CONFETTI: usize = 64;
 
 static CSS: LazyLock<String> = LazyLock::new(|| {
     let colors = [
         "var(--aksent)",
         "#ffffff",
-        "#ff595e",
-        "#ffca3a",
-        "#8ac926",
-        "#1982c4",
+        "#f2c14e",
+        "#ff6b6b",
+        "#4cc9a4",
+        "#5aa9e6",
     ];
-    let mut css = BASE_CSS.to_string() + &crate::design::occasion_css();
+    let mut css =
+        BASE_CSS.to_string() + &crate::design::theme_css() + &crate::design::occasion_css();
     for i in 0..CONFETTI {
-        // Evenly around the circle, jittered by a fixed hash so every page looks the same.
-        let jitter = ((i * 7919) % 13) as f32 / 13.0;
-        let angle = (i as f32 + jitter) / CONFETTI as f32 * TAU;
-        let dist = 140.0 + 120.0 * (((i * 104_729) % 17) as f32 / 17.0);
+        // A fountain: each piece is thrown up to its own peak, then falls past the screen's
+        // bottom. Fixed hashes instead of randomness, so every page looks the same.
+        let h = |m: usize, n: usize| ((i * m) % n) as f32 / n as f32;
         let _ = write!(
             css,
-            ".konfetti span:nth-child({n}){{--x:{x:.0}px;--y:{y:.0}px;--r:{r}deg;background:{c};{shape}}}",
+            ".konfetti span:nth-child({n}){{--x:{x:.0}px;--y:{y:.0}px;--r:{r}deg;background:{c};\
+             animation-delay:{d:.2}s;animation-duration:{t:.2}s;{shape}}}",
             n = i + 1,
-            x = angle.cos() * dist,
-            y = angle.sin() * dist - 60.0,
-            r = (i * 97) % 720,
+            x = (h(7919, 29) - 0.5) * 380.0,
+            y = -120.0 - 230.0 * h(104_729, 17),
+            r = 360 + (i * 97) % 720,
             c = colors[i % colors.len()],
-            shape = if i.is_multiple_of(3) {
-                "border-radius:50%;height:10px"
-            } else {
-                ""
+            // two waves: the burst, then a second throw half a second later
+            d = 0.75 + 0.15 * h(31, 7) + if i.is_multiple_of(3) { 0.55 } else { 0.0 },
+            t = 2.6 + 1.4 * h(53, 11),
+            shape = match i % 4 {
+                0 => "border-radius:50%;height:10px",
+                1 => "width:6px;height:18px",
+                _ => "",
             },
         );
     }
@@ -406,15 +416,16 @@ const BASE_CSS: &str = r#"
 @font-face{font-family:"Fraunces 72pt Soft";font-weight:600;src:url(/fonts/Fraunces72ptSoft-SemiBold.otf) format("opentype");font-display:swap}
 *{box-sizing:border-box}
 html,body{margin:0;min-height:100%}
-body{min-height:100vh;font:17px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;color:var(--fg);
- background:radial-gradient(circle at 50% 30%,color-mix(in srgb,var(--bg) 80%,#fff) 0,var(--bg) 70%);overflow-x:hidden}
+/* rem, not px: the reader's own text size setting is honoured */
+body{min-height:100vh;font:1.0625rem/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;color:var(--fg);
+ background:radial-gradient(circle at 50% 30%,color-mix(in srgb,var(--bg) 82%,#fff) 0,var(--bg) 70%);overflow-x:hidden}
 main{max-width:420px;margin:0 auto;padding:32px 20px 48px;text-align:center}
 h1{font:600 2rem/1.15 "Fraunces 72pt Soft",Georgia,serif;margin:.2em 0 .4em}
 .motiv{display:block;margin:0 auto;width:80px;height:80px}
 .kort .motiv{width:56px;height:56px;margin-bottom:4px}
 .fra,blockquote{font-family:"Fraunces 72pt Soft",Georgia,serif}
-.hint{opacity:.85}
-
+/* one focus ring everywhere, in the text colour: at least 3:1 on every page colour */
+a:focus-visible,button:focus-visible,input:focus-visible,textarea:focus-visible,summary:focus-visible{outline:3px solid var(--fg);outline-offset:3px}
 
 .papir-klassisk{--papir:#c8102e;--band:#f2c14e}
 .papir-gull{--papir:linear-gradient(135deg,#f7d774,#c9962b 55%,#f3d27a);--band:#a4161a}
@@ -422,56 +433,82 @@ h1{font:600 2rem/1.15 "Fraunces 72pt Soft",Georgia,serif;margin:.2em 0 .4em}
 .papir-prikkete{--papir:radial-gradient(circle,#fff 3px,transparent 4px) 0 0/22px 22px,#e85d9e;--band:#ffe066}
 .papir-kraft{--papir:#b08454;--band:#efe6d2}
 
+/* the present: paper, one ribbon, a bow, soft shading and a shadow on the floor */
 .scene{position:relative;height:300px;display:flex;align-items:flex-end;justify-content:center}
 .gave{all:unset;display:block;position:relative;cursor:pointer;padding:0 14px 20px;border-radius:12px}
-.gave:focus-visible{outline:3px solid var(--aksent);outline-offset:6px}
-.eske{position:relative;display:block;width:180px;height:140px;border-radius:6px;background:var(--papir);
- box-shadow:0 22px 40px rgba(0,0,0,.3)}
+.gave:focus-visible{outline:3px solid var(--fg);outline-offset:6px}
+.gave::before{content:"";position:absolute;left:4%;right:4%;bottom:4px;height:30px;border-radius:50%;
+ background:radial-gradient(closest-side,rgba(0,0,0,.45),transparent)}
+.eske{position:relative;display:block;width:180px;height:140px;border-radius:6px;background:var(--papir)}
 .eske::before,.lokk::before{content:"";position:absolute;left:50%;top:0;bottom:0;width:26px;margin-left:-13px;background:var(--band)}
+.eske::after,.lokk::after{content:"";position:absolute;inset:0;border-radius:inherit;
+ background:linear-gradient(90deg,rgba(255,255,255,.16),transparent 28%,transparent 62%,rgba(0,0,0,.24))}
 .lokk{position:absolute;left:-12px;right:-12px;top:-42px;height:42px;border-radius:6px;background:var(--papir);
- box-shadow:0 5px 0 rgba(0,0,0,.15);transform-origin:20% 100%}
-.sloyfe{position:absolute;left:50%;top:0}
-.sloyfe::before,.sloyfe::after{content:"";position:absolute;bottom:0;width:46px;height:34px;border:11px solid var(--band);border-radius:50% 50% 8px 50%}
-.sloyfe::before{right:-2px;transform:rotate(-20deg)}
-.sloyfe::after{left:-2px;transform:scaleX(-1) rotate(-20deg)}
+ box-shadow:0 6px 6px -2px rgba(0,0,0,.3);transform-origin:20% 100%}
+.sloyfe{position:absolute;left:50%;bottom:100%;width:124px;height:58px;margin:0 0 -12px -62px;color:var(--band);
+ filter:drop-shadow(0 2px 1px rgba(0,0,0,.3))}
 
+/* waiting: the box hops now and then, stars twinkle around it */
 .vent .eske{animation:vent 3.2s ease-in-out infinite;transform-origin:50% 100%}
-@keyframes vent{0%,82%,100%{transform:none}86%{transform:rotate(-4deg)}90%{transform:rotate(4deg) translateY(-6px)}94%{transform:rotate(-2deg)}}
+@keyframes vent{0%,80%,100%{transform:none}84%{transform:scale(1.05,.94)}88%{transform:translateY(-14px) rotate(-3deg) scale(.97,1.04)}
+ 92%{transform:rotate(3deg)}96%{transform:scale(1.03,.97)}}
+.stjerner span{position:absolute;width:18px;height:18px;background:var(--aksent);opacity:0;
+ clip-path:polygon(50% 0,61% 39%,100% 50%,61% 61%,50% 100%,39% 61%,0 50%,39% 39%);animation:blink 3s ease-in-out infinite}
+.stjerner span:nth-child(even){background:var(--fg);width:12px;height:12px}
+.stjerner span:nth-child(1){left:8%;top:34%}
+.stjerner span:nth-child(2){right:10%;top:22%;animation-delay:.5s}
+.stjerner span:nth-child(3){right:4%;top:62%;animation-delay:1.1s}
+.stjerner span:nth-child(4){left:14%;top:74%;animation-delay:1.6s}
+.stjerner span:nth-child(5){left:24%;top:8%;animation-delay:2.1s}
+.stjerner span:nth-child(6){right:24%;top:2%;animation-delay:2.6s}
+@keyframes blink{0%,100%{transform:scale(.2) rotate(0);opacity:0}50%{transform:scale(1) rotate(45deg);opacity:.9}}
 
-.apnet .eske{animation:rist .65s ease-in-out both,synk .8s ease-in 1.5s forwards;transform-origin:50% 100%}
-@keyframes rist{0%,100%{transform:none}20%{transform:rotate(-6deg) scale(1.04)}40%{transform:rotate(6deg) scale(1.06)}60%{transform:rotate(-4deg)}80%{transform:rotate(3deg)}}
+/* opening, one sequence: shake harder and harder, the lid blasts off, light and rays pour out,
+   confetti fountains up and rains over the whole screen, the card rises out of the box */
+.apnet .eske{animation:rist .7s ease-in both,sprett .5s cubic-bezier(.3,1.6,.5,1) .7s both,synk .8s ease-in 1.7s forwards;transform-origin:50% 100%}
+@keyframes rist{0%{transform:none}15%{transform:rotate(-2deg)}30%{transform:rotate(3deg)}45%{transform:rotate(-5deg) scale(1.03)}
+ 60%{transform:rotate(6deg) scale(1.05)}75%{transform:rotate(-7deg) scale(1.07)}90%{transform:rotate(5deg) scale(1.08)}100%{transform:scale(1.12,.86)}}
+@keyframes sprett{from{transform:scale(1.12,.86)}to{transform:none}}
 @keyframes synk{to{transform:translateY(30px) scale(.8);opacity:.35}}
-.apnet .lokk{animation:lokk 1.1s cubic-bezier(.2,.8,.3,1) .6s forwards}
-@keyframes lokk{40%{opacity:1}to{transform:translate(70px,-300px) rotate(40deg);opacity:0}}
+.apnet .lokk{animation:lokk 1.2s cubic-bezier(.2,.8,.3,1) .68s forwards}
+@keyframes lokk{60%{opacity:1}to{transform:translate(110px,-440px) rotate(260deg);opacity:0}}
 .lys{position:absolute;left:50%;bottom:120px;width:120px;height:120px;margin-left:-60px;border-radius:50%;
- background:radial-gradient(circle,#fff 0,var(--aksent) 35%,transparent 70%);opacity:0;animation:lys 1.4s ease-out .7s}
-@keyframes lys{0%{transform:scale(.2);opacity:1}100%{transform:scale(4.5);opacity:0}}
-.konfetti{position:absolute;left:50%;bottom:150px}
-.konfetti span{position:absolute;width:9px;height:15px;border-radius:2px;opacity:0;animation:konfetti 1.9s cubic-bezier(.1,.75,.3,1) .75s both}
-@keyframes konfetti{0%{transform:translate(0,0) scale(.3);opacity:1}75%{opacity:1}
- 100%{transform:translate(var(--x),calc(var(--y) + 120px)) rotate(var(--r)) scale(1);opacity:0}}
+ background:radial-gradient(circle,#fff 0,var(--aksent) 35%,transparent 70%);opacity:0;animation:lys 1.5s ease-out .7s}
+@keyframes lys{0%{transform:scale(.2);opacity:1}100%{transform:scale(5);opacity:0}}
+.straler{position:absolute;left:50%;bottom:-100px;width:560px;height:560px;margin-left:-280px;border-radius:50%;opacity:0;
+ background:repeating-conic-gradient(color-mix(in srgb,var(--aksent) 60%,transparent) 0 7deg,transparent 7deg 22.5deg);
+ -webkit-mask:radial-gradient(closest-side,#000 15%,transparent);mask:radial-gradient(closest-side,#000 15%,transparent);
+ animation:straler 3.8s ease-out .7s both}
+@keyframes straler{0%{transform:scale(.2) rotate(0);opacity:0}12%{opacity:1}55%{opacity:.7}100%{transform:scale(1.15) rotate(80deg);opacity:0}}
+/* fixed and clipped, so falling pieces cross the whole screen without making the page scroll */
+.konfetti{position:fixed;inset:0;z-index:5;overflow:hidden;pointer-events:none}
+.konfetti span{position:absolute;left:50%;top:250px;width:9px;height:15px;border-radius:2px;opacity:0;animation:konfetti 3s both}
+@keyframes konfetti{0%{transform:translate(0,0) scale(.3);opacity:1;animation-timing-function:cubic-bezier(.1,.7,.3,1)}
+ 30%{transform:translate(calc(var(--x)*.75),var(--y)) rotate(calc(var(--r)*.4)) rotateX(calc(var(--r)*.8));opacity:1;animation-timing-function:cubic-bezier(.45,0,.85,.6)}
+ 90%{opacity:1}
+ 100%{transform:translate(var(--x),95vh) rotate(var(--r)) rotateX(calc(var(--r)*3));opacity:0}}
 
-.kort{position:relative;margin:-70px auto 0;padding:22px 20px 24px;border-radius:18px;background:#fffdf8;color:#222;
+.kort{position:relative;margin:-70px auto 0;padding:22px 20px 24px;border-radius:18px;background:#fffdf8;color:#1a1230;overflow:hidden;
  box-shadow:0 20px 50px rgba(0,0,0,.3);animation:opp 1s cubic-bezier(.2,1.5,.4,1) 1.3s both}
 @keyframes opp{from{transform:translateY(90px) scale(.5);opacity:0}to{transform:none;opacity:1}}
-.kort h1{font-size:1.2rem;font-weight:500;opacity:.75;margin:0}
-.belop{font-size:3rem;font-weight:800;margin:.1em 0;color:color-mix(in srgb,var(--aksent) 55%,#000);animation:pop .5s ease-out 2.1s both}
+.kort::after{content:"";position:absolute;inset:0;pointer-events:none;
+ background:linear-gradient(110deg,transparent 42%,rgba(242,193,78,.4) 50%,transparent 58%) 120% 0/250% 100% no-repeat;animation:glans 1.2s ease-out 2.3s both}
+@keyframes glans{to{background-position:-20% 0}}
+.kort h1{font-size:1.2rem;font-weight:400;color:#5d5870;margin:0}
+.belop{font:600 3.2rem/1.1 "Fraunces 72pt Soft",Georgia,serif;font-variant-numeric:lining-nums;margin:.1em 0 .15em;animation:pop .5s ease-out 2.1s both}
 @keyframes pop{0%{transform:scale(.6);opacity:0}70%{transform:scale(1.12)}100%{transform:none;opacity:1}}
 .fra{font-size:1.15rem;margin:.2em 0 .8em}
-blockquote{margin:0;padding:12px 16px;border-radius:12px;background:#f4f1ec;font-style:italic;white-space:pre-line}
+blockquote{margin:0;padding:12px 16px;border-radius:12px;background:#f3f0ea;font-style:italic;white-space:pre-line}
 .sendt{margin:1em 0 0;font-weight:600}
-.behold{max-width:340px;margin:18px auto 0;font-size:.95rem;opacity:.9;animation:opp .8s ease-out 2.8s both}
+.behold{max-width:340px;margin:18px auto 0;font-size:.95rem;animation:opp .8s ease-out 2.8s both}
 .behold a{color:inherit;font-weight:600}
 .app .behold{animation:none;max-width:none;margin:0 0 12px}
-.ferdig{display:inline-block;margin-top:22px;padding:12px 32px;border-radius:14px;background:#fffdf8;color:#222;
- font-weight:600;text-decoration:none;box-shadow:0 10px 24px rgba(0,0,0,.2);animation:opp .8s ease-out 2.6s both}
+.ferdig{display:inline-block;min-height:48px;margin-top:22px;padding:12px 36px;border-radius:14px;background:var(--fg);color:var(--bg);
+ font-weight:700;text-decoration:none;animation:opp .8s ease-out 2.6s both}
 
 /* giver app: docs/DESIGN.md */
-/* A violet present on a neutral page: white gift tags, plum ink, violet ribbon, tangerine for
-   "needs you". Dark is a violet night. utseende-lys/-mork override the phone's setting. */
-.app{--blekk:#2b1338;--papp:#f6f4fa;--lapp:#fff;--band:#5b2ee6;--knapptekst:#fff;--sol:#ff7a2f;--gronn:#0b7a5d;--dempet:#6e5a78;color-scheme:light;--fg:var(--blekk);--bg:var(--papp);--aksent:var(--band)}
-@media (prefers-color-scheme:dark){.app:not(.utseende-lys){--blekk:#fff6e0;--papp:#1a1230;--lapp:#2a2048;--band:#a98bff;--knapptekst:#1a1230;--sol:#ff9a5a;--gronn:#3ddbb0;--dempet:#b8a9d9;color-scheme:dark}}
-.app.utseende-mork{--blekk:#fff6e0;--papp:#1a1230;--lapp:#2a2048;--band:#a98bff;--knapptekst:#1a1230;--sol:#ff9a5a;--gronn:#3ddbb0;--dempet:#b8a9d9;color-scheme:dark}
+/* Colours come from the chosen theme: design::theme_css(). */
+.app{--fg:var(--blekk);--bg:var(--papp);--aksent:var(--band)}
 body.app{background:var(--papp);color:var(--blekk);
  padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left)}
 .app main{max-width:480px;padding:8px 20px 56px;text-align:left}
@@ -479,54 +516,47 @@ body.app{background:var(--papp);color:var(--blekk);
 .app h1{font-size:2.1rem;font-weight:600;line-height:1.1;margin:.25em 0 .5em}
 .app h2{font-size:1.4rem;font-weight:600;margin:1.6em 0 .4em}
 .app a{color:inherit}
-.dempet,.hint{color:var(--dempet);opacity:1}
+.dempet,.hint{color:var(--dempet)}
+body:not(.app) .hint{color:inherit}
 
 .topp{display:flex;align-items:center;min-height:52px;margin:0 -4px 8px}
-.merke{font-weight:600;font-size:1.35rem;color:var(--band)}
+.merke{font-weight:600;font-size:1.35rem}
 .skann{margin-left:auto;display:inline-flex;align-items:center;min-height:48px;padding:0 4px;font-weight:600;text-decoration:none}
 
-/* the one loud thing: the home screen is a wrapped present with a lid, one ribbon and a bow,
-   the title on its tag. One ribbon, never a cross: a cross on a coloured field reads as a flag. */
-.pakkehode{position:relative;min-height:176px;margin:30px 0 18px;padding:58px 18px 22px;border-radius:8px 8px 20px 20px;
- background:var(--band);box-shadow:0 10px 24px color-mix(in srgb,var(--band) 30%,transparent)}
-.pakkehode::after{content:"";position:absolute;left:-6px;right:-6px;top:0;height:40px;border-radius:8px;
- background:color-mix(in srgb,var(--band) 82%,#000);box-shadow:0 4px 0 color-mix(in srgb,var(--band) 60%,#000)}
-.pakkehode::before{content:"";position:absolute;top:0;bottom:0;right:40px;width:22px;background:linear-gradient(90deg,#c08a2e,#f6d98a 45%,#d9a948);z-index:1}
-/* the bow, centred on the ribbon; bow and ribbon are gold in both looks */
-.sloyfe-hode{position:absolute;right:-19px;top:-42px;width:140px;height:93px;z-index:2;overflow:visible}
-.sloyfe-hode{filter:drop-shadow(0 2px 2px rgb(0 0 0/.25))}
-.pakkehode .lapp-kort{z-index:3;max-width:82%}
-.pakkehode h1{margin:0;white-space:nowrap}
+/* the home header: a night-coloured box lid seen from above, one gold ribbon across it.
+   One ribbon, never a cross: a cross on a coloured field reads as a flag. */
+.pakkehode{position:relative;margin:4px 0 20px;padding:30px 84px 28px 22px;border-radius:20px;background:var(--natt);color:var(--pa-natt);overflow:hidden}
+.pakkehode::before{content:"";position:absolute;top:0;bottom:0;right:40px;width:14px;background:var(--sol)}
+.pakkehode .sloyfe{left:auto;right:9px;bottom:auto;top:50%;width:76px;height:36px;margin:-22px 0 0;color:var(--sol)}
+.pakkehode h1{margin:0}
+.pakkehode p{margin:.35em 0 0;font-weight:600}
 .tilbake{display:inline-flex;align-items:center;gap:6px;min-height:48px;padding:0 4px;font-weight:600;text-decoration:none;color:inherit}
 .tilbake::before{content:"";width:10px;height:10px;border:solid currentColor;border-width:0 0 2.5px 2.5px;transform:rotate(45deg);margin-right:2px}
 
 .knapp{display:block;width:100%;min-height:52px;margin:10px 0;padding:14px 18px;border:0;border-radius:14px;
- background:var(--band);color:var(--knapptekst);font:inherit;font-weight:700;text-align:center;text-decoration:none;cursor:pointer;
- box-shadow:0 4px 0 color-mix(in srgb,var(--band) 55%,#000)}
+ background:var(--band);color:var(--knapptekst);font:inherit;font-weight:700;text-align:center;text-decoration:none;cursor:pointer}
 .app a.knapp{color:var(--knapptekst)}
-.knapp.sekundar,.app a.knapp.sekundar{background:var(--lapp);color:var(--blekk);box-shadow:inset 0 0 0 2px var(--band)}
-.knapp.fare{background:#b3202a;color:#fff;box-shadow:none}
+.knapp.sekundar,.app a.knapp.sekundar{background:var(--lapp);color:var(--blekk);box-shadow:inset 0 0 0 2px var(--kant)}
+.knapp.fare,.feil{background:var(--fare);color:var(--pa-fare)}
 .knapp:active{transform:scale(.98)}
 [hidden]{display:none!important}
-.knapp:focus-visible,.app a:focus-visible,input:focus-visible,textarea:focus-visible,summary:focus-visible{outline:3px solid var(--sol);outline-offset:3px}
 
 /* the gift tag on the gift's own paper */
 .lapp{position:relative;padding:28px 18px 22px;border-radius:20px;background:var(--papir);overflow:hidden}
 .lapp::before{content:"";position:absolute;top:0;bottom:0;right:44px;width:22px;background:var(--band);opacity:.95}
 .lapp-kort{position:relative;max-width:78%;padding:16px 18px 14px 34px;border-radius:6px 14px 14px 6px;
- background:#fffdf9;color:#2b1338;box-shadow:0 10px 24px rgba(43,19,56,.3);transform:rotate(-1.5deg)}
+ background:#fffdf9;color:#1a1230;box-shadow:0 8px 20px rgba(26,18,48,.3)}
 .lapp-kort::before{content:"";position:absolute;left:12px;top:50%;width:10px;height:10px;margin-top:-5px;border-radius:50%;
  background:var(--papp);box-shadow:inset 0 0 0 2px rgba(0,0,0,.25)}
-.lapp-kort h1{margin:0;font-size:1.8rem;color:#2b1338}
-.lapp-kort p{margin:.15em 0 0;color:#6e5a78;font-family:"Fraunces 72pt Soft",Georgia,serif;font-style:italic;font-size:1.1rem}
+.lapp-kort h1{margin:0;font-size:1.8rem;color:#1a1230}
+.lapp-kort p{margin:.15em 0 0;color:#5d5870;font-family:"Fraunces 72pt Soft",Georgia,serif;font-style:italic;font-size:1.1rem}
 
 .status{display:inline-flex;align-items:center;gap:8px;margin:20px 0 4px;padding:6px 14px;border-radius:999px;
  background:var(--lapp);font-weight:600;font-size:.95rem}
 .status::before{content:"";width:9px;height:9px;border-radius:50%;background:var(--dempet)}
-.status.venter{background:var(--sol);color:#2b1338}
-.status.venter::before{background:#2b1338}
-.status.ferdig{color:var(--gronn)}
-.status.ferdig::before{background:var(--gronn)}
+.status.venter{background:var(--sol);color:var(--pa-sol)}
+.status.ferdig{background:var(--gronn);color:var(--pa-gronn)}
+.status.venter::before,.status.ferdig::before{background:currentColor}
 .sum{margin:.1em 0 0;font-size:3rem;font-weight:600;line-height:1.1;font-variant-numeric:lining-nums tabular-nums}
 .sum+.dempet{margin-top:.2em}
 
@@ -539,47 +569,53 @@ body.app{background:var(--papp);color:var(--blekk);
 .steg .knapp{margin:10px 0 0}
 .hilsen{margin:20px 0;padding:14px 16px;border-radius:14px;background:var(--lapp);color:var(--blekk);font:italic 1.15rem/1.45 "Fraunces 72pt Soft",Georgia,serif;white-space:pre-line}
 
-/* the list */
+/* the list; a gift that waits for the giver is the one gold row */
 .liste{list-style:none;padding:0;margin:8px 0 20px}
 .rad{display:flex;align-items:center;gap:14px;min-height:72px;padding:12px 14px;margin-bottom:8px;border-radius:16px;
- background:var(--lapp);text-decoration:none;box-shadow:0 2px 0 color-mix(in srgb,var(--blekk) 10%,transparent)}
-.rad.venter{box-shadow:inset 0 0 0 3px var(--sol)}
-.pakke{flex:none;position:relative;width:40px;height:34px;margin-top:6px;border-radius:6px;background:var(--papir)}
+ background:var(--lapp);text-decoration:none;box-shadow:0 1px 0 color-mix(in srgb,var(--blekk) 12%,transparent)}
+.app a.rad.venter{background:var(--sol);color:var(--pa-sol)}
+.pakke{flex:none;position:relative;width:40px;height:34px;margin-top:6px;border-radius:6px;background:var(--papir);
+ filter:drop-shadow(0 0 1px rgba(26,18,48,.7))}
 .pakke::before{content:"";position:absolute;left:17px;top:0;bottom:0;width:6px;background:var(--band)}
 .pakke::after{content:"";position:absolute;left:9px;top:-9px;width:22px;height:10px;border-radius:50%;
  box-shadow:inset 0 0 0 3.5px var(--band)}
 .rad-tekst{flex:1;min-width:0}
 .rad-tekst strong{display:block;font-size:1.25rem;font-weight:600}
 .rad-tekst small{display:block;color:var(--dempet);font-size:.9rem}
-.rad.venter .rad-tekst small{color:var(--blekk);font-weight:700}
-.rad.venter .rad-tekst small::before{content:"";display:inline-block;width:9px;height:9px;margin-right:6px;border-radius:50%;background:var(--sol)}
+.rad.venter .rad-tekst small{color:inherit;font-weight:700}
 .rad-belop{font-weight:700;font-variant-numeric:tabular-nums;white-space:nowrap}
-.konto{margin-top:28px;color:var(--dempet)}
+.konto{margin:8px 0 0;color:var(--dempet)}
+.konto a,.konto .lenke{display:inline-block;padding:12px 0}
 .tekst{line-height:1.55}.tekst ul{padding-left:1.2em}.tekst li{margin:.45em 0}
 .hyller{display:flex;gap:6px;margin:0 0 14px;overflow-x:auto}
-.hyller a{padding:8px 14px;border-radius:999px;color:var(--dempet);text-decoration:none;font-weight:600}
+.hyller a{display:inline-flex;align-items:center;min-height:44px;padding:0 14px;border-radius:999px;color:var(--dempet);text-decoration:none;font-weight:600}
 .hyller a[aria-current]{background:var(--blekk);color:var(--papp)}
+.hyller a:focus-visible{outline-offset:-3px}
 .lenke{all:unset;color:var(--blekk);text-decoration:underline;cursor:pointer}
 
 /* forms */
 .skjema label{display:block;margin:14px 0;font-weight:600}
 .skjema input:not([type=radio]):not([type=checkbox]),.skjema textarea,.del input{display:block;width:100%;min-height:52px;margin-top:6px;padding:12px 14px;
- border:2px solid color-mix(in srgb,var(--blekk) 25%,transparent);border-radius:14px;font:inherit;background:var(--lapp);color:var(--blekk)}
+ border:2px solid var(--kant);border-radius:14px;font:inherit;background:var(--lapp);color:var(--blekk)}
+::placeholder{color:var(--dempet);opacity:1}
 .skjema fieldset{border:0;padding:0;margin:18px 0}
 .skjema legend{font-weight:600;margin-bottom:8px}
 .valg{display:flex;flex-wrap:wrap;gap:8px}
 .valg label{margin:0;font-weight:500;display:flex;align-items:center;gap:8px;min-height:44px;padding:8px 14px;border-radius:999px;background:var(--lapp)}
-.valg label:has(:checked){box-shadow:inset 0 0 0 2px var(--band)}
+.valg label:has(:checked){box-shadow:inset 0 0 0 2px var(--blekk);font-weight:700}
+.valg label:has(:focus-visible){outline:3px solid var(--fg);outline-offset:3px}
 .valg input{accent-color:var(--band)}
 .prove{display:inline-block;width:22px;height:22px;border-radius:5px;background:var(--papir);box-shadow:inset 0 0 0 1px rgba(0,0,0,.2)}
+/* a theme sample: its page and its button colour */
+.prove[class*=farge-]{background:linear-gradient(90deg,var(--papp) 50%,var(--band) 50%)}
 details{margin:20px 0;padding:14px 16px;border-radius:14px;background:var(--lapp)}
 summary{cursor:pointer;font-weight:600;min-height:28px}
-.feil{padding:12px 16px;border-radius:14px;background:#b4232c;color:#fff}
+.feil{padding:12px 16px;border-radius:14px}
 .qr{display:block;width:100%;max-width:280px;margin:16px auto;padding:14px;border-radius:14px;background:#fff}
 .del{display:block;font-weight:600}
 .kort-forhand{margin:8px 0 4px}
 .kort-forhand svg{display:block;width:100%;max-width:340px;height:auto;margin:0 auto;border-radius:4px;box-shadow:0 12px 30px rgba(0,0,0,.22)}
-.melding{padding:12px 16px;border-radius:14px;background:var(--gronn);color:var(--lapp);font-weight:600}
+.melding{padding:12px 16px;border-radius:14px;background:var(--gronn);color:var(--pa-gronn);font-weight:600}
 
 /* Bad networks (client/src/net.rs): a bar while a page loads, a note when it is slow or gone. */
 body.laster::before{content:"";position:fixed;z-index:20;top:0;left:0;right:0;height:3px;
@@ -597,7 +633,7 @@ body.laster::before{content:"";position:fixed;z-index:20;top:0;left:0;right:0;he
 
 @media (prefers-reduced-motion:reduce){
  *,*::before,*::after{animation-duration:1ms!important;animation-delay:0s!important;animation-iteration-count:1!important}
- .konfetti,.lys{display:none}
+ .konfetti,.lys,.straler,.stjerner{display:none}
  body.laster::before{background:var(--aksent)}}
 "#;
 

@@ -15,10 +15,10 @@ const OFFLINE = `<!doctype html><html lang="nb"><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>Uten nett</title><style>
 body{margin:0;min-height:100vh;display:grid;place-items:center;padding:24px;box-sizing:border-box;
-font:17px/1.45 system-ui,-apple-system,sans-serif;background:#f6f4fa;color:#2b1338;text-align:center}
-a{display:inline-block;margin-top:8px;padding:14px 28px;border-radius:14px;background:#5b2ee6;color:#fff;
+font:17px/1.45 system-ui,-apple-system,sans-serif;background:#e8e8e8;color:#333c4d;text-align:center}
+a{display:inline-block;margin-top:8px;padding:14px 28px;border-radius:14px;background:#66cc8a;color:#223d30;
 font-weight:700;text-decoration:none}
-@media (prefers-color-scheme:dark){body{background:#1a1230;color:#fff6e0}a{background:#a98bff;color:#1a1230}}
+@media (prefers-color-scheme:dark){body{background:#242933;color:#b2ccd6}a{background:#9fe88d;color:#091307}}
 </style>
 <main><h1>Du er uten nett</h1><p>Siden kunne ikke lastes. Prøv igjen når du har dekning.</p>
 <a href="">Prøv igjen</a></main></html>`;
