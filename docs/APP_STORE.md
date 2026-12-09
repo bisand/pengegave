@@ -60,20 +60,23 @@ keywords 100 characters.
 | Keywords | gavekort,penger,QR,julegave,bursdag,konfirmasjon,bryllup,spleis,dåp,morsdag,farsdag,innpakning |
 | Category | Lifestyle (secondary: none) |
 
-Keywords leave out "Vipps" on purpose: other companies' trademarks in keywords break
-guideline 2.3.7. The description names Vipps only to say how the money moves, and says the app
-is not made by or tied to Vipps.
+No payment service is named, in keywords (guideline 2.3.7: no other companies' trademarks)
+or in the description: the text says "betalingsappen du allerede bruker", so it stays true when
+Swish (Sweden) and MobilePay (Denmark) come, and the store text needs no rewrite. The app itself
+still opens Vipps today. Swedish and Danish store localizations come with those payment apps.
 
-**Description** (1204 of 4000 characters):
+**Description** (1414 of 4000 characters):
 
 ```text
 Pengegave gjør pengegaven til noe du kan pakke inn og gi bort.
+
+En vanlig overføring er over på et sekund. Med Pengegave blir pengene en gave som pakkes opp, med gavepapir, hilsen og et øyeblikk å se frem til.
 
 Lag gaven i appen: skriv hvem den er til, hvor mye du vil gi og en hilsen, og velg gavepapir. Du får et gavekort med en QR-kode som du kan skrive ut, legge i en konvolutt eller sende som lenke.
 
 Mottakeren skanner koden med kameraet og pakker opp gaven på telefonen, med animasjon og lyd. Mottakeren trenger ingen app og ingen konto.
 
-Du får et varsel i det øyeblikket gaven åpnes. Da sender du pengene selv i Vipps, og merker gaven som sendt.
+Du får et varsel i det øyeblikket gaven åpnes. Da sender du pengene selv i betalingsappen du allerede bruker, og merker gaven som sendt.
 
 SPLEIS
 Flere kan gi en gave sammen. Del en lenke, så legger hver giver inn sitt eget beløp. Ingen ser hva de andre ga, og summen vises først når gaven er åpnet.
@@ -82,12 +85,12 @@ TIL ALLE ANLEDNINGER
 Jul, bursdag, konfirmasjon, bryllup, dåp, morsdag, farsdag og mer, hver med sitt eget gavepapir. Gaven kan låses til en dato, så den ikke kan åpnes før julaften.
 
 TRYGT OG PRIVAT
-• Pengegave flytter aldri penger og ser aldri kontoen din. Pengene sender du selv.
+• Pengegave flytter aldri penger og ser aldri kontoen din. Pengene sender du selv, i betalingsappen din.
 • Ingen konto er nødvendig. Logger du inn, lagres ikke e-postadressen din, bare en kodet verdi.
 • Varselet inneholder ingen navn eller beløp.
 • Ingen reklame, ingen sporing og ingen analyseverktøy.
 
-Pengegave er ikke laget av eller knyttet til Vipps.
+Pengegave er ikke knyttet til noen bank eller betalingstjeneste.
 ```
 
 ## App Review Information
