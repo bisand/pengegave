@@ -62,6 +62,9 @@ scanning and Universal Links on a device. Test a Universal Link on the simulator
 Raise `bundle.iOS.bundleVersion` in `tauri.conf.json` for every upload (`version` is the
 version users see). Then:
 
+To do: version releases with semver. Bump `version` (MAJOR.MINOR.PATCH) for every release
+that reaches testers or the store, not only the build number.
+
 ```sh
 cd native
 cargo tauri ios build --export-method app-store-connect
