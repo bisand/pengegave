@@ -78,7 +78,19 @@ pub fn router(limit: &crate::Limit, login: &crate::Limit) -> Router<AppState> {
             get(|| async { info_page("Personvern", PRIVACY) }),
         )
         .route("/hjelp", get(|| async { info_page("Hjelp", HELP) }))
-        .route("/sw.js", get(|| asset("text/javascript", "no-cache", SW)))
+        .route(
+            "/sw.js",
+            get(|| async {
+                // The worker runs under its script's CSP: without connect-src every fetch fails
+                // and each page load shows "Du er uten nett".
+                let mut res = asset("text/javascript", "no-cache", SW).await;
+                res.headers_mut().insert(
+                    header::CONTENT_SECURITY_POLICY,
+                    header::HeaderValue::from_static("default-src 'none'; connect-src 'self'"),
+                );
+                res
+            }),
+        )
         .route(
             "/boot.js",
             get(|| asset("text/javascript", "no-cache", BOOT)),
@@ -236,8 +248,9 @@ const HELP: &str = "<h1>Hjelp</h1>\
 <p>Be mottakeren skanne QR-koden med kameraet på telefonen. En gave med dato kan ikke åpnes før \
 den dagen. En avbrutt gave kan ikke åpnes.</p>\
 <h2>Jeg får ikke varsler</h2>\
-<p>Trykk «Slå på varsler» på forsiden og tillat varsler. På iPhone virker varsler bare når Pengegave \
-er lagt til på Hjem-skjermen eller installert som app.</p>\
+<p>Trykk «Slå på varsler» på forsiden og tillat varsler. På iPhone virker varsler i Pengegave-appen, \
+eller når nettsiden er lagt til på Hjem-skjermen. Har du sagt nei før, sender knappen i appen deg til \
+Innstillinger, der du kan slå varsler på.</p>\
 <h2>Hvordan sender jeg pengene?</h2>\
 <p>Når gaven er åpnet, viser gaven en knapp som kopierer beløpet og en som åpner Vipps. Velg mottakeren \
 i Vipps, lim inn beløpet og send. Trykk så «Jeg har sendt pengene».</p>\

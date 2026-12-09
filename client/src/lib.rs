@@ -37,6 +37,27 @@ fn push() {
     {
         return;
     }
+    // The iOS app's WebView has no Web Push; the app itself asks iOS (see native/).
+    let cookies = window
+        .document()
+        .and_then(|d| d.dyn_into::<web_sys::HtmlDocument>().ok())
+        .and_then(|d| d.cookie().ok())
+        .unwrap_or_default();
+    let has = |c: &str| cookies.split(';').any(|kv| kv.trim().starts_with(c));
+    if has("app=ios") {
+        if let Some(button) = element("push").filter(|_| !has("apns=")) {
+            let _ = button.remove_attribute("hidden");
+            let on_tap = Closure::<dyn FnMut()>::new(|| {
+                if let Some(w) = web_sys::window() {
+                    let _ = w.location().assign("/app/varsler"); // caught by the app
+                }
+            });
+            let _ =
+                button.add_event_listener_with_callback("click", on_tap.as_ref().unchecked_ref());
+            on_tap.forget();
+        }
+        return;
+    }
     if !Reflect::has(&window, &"PushManager".into()).unwrap_or(false) {
         status(
             "Varsler virker ikke i denne nettleseren. På iPhone: del → «Legg til på Hjem-skjerm», og åpne appen derfra.",

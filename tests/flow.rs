@@ -23,10 +23,11 @@ struct Recorder(Mutex<Vec<(String, String)>>);
 
 impl Notifier for Recorder {
     fn gift_opened(&self, target: &PushTarget, gift_id: &str) {
-        self.0
-            .lock()
-            .unwrap()
-            .push((target.endpoint.clone(), gift_id.to_string()));
+        let to = match target {
+            PushTarget::Web { endpoint, .. } => endpoint.clone(),
+            PushTarget::Apns(token) => format!("apns:{token}"),
+        };
+        self.0.lock().unwrap().push((to, gift_id.to_string()));
     }
 }
 
@@ -1168,6 +1169,7 @@ async fn every_response_has_security_headers(db: PgPool) {
     }
     // A page keeps its own, richer CSP.
     let res = app
+        .clone()
         .oneshot(Request::get("/app").body(Body::empty()).unwrap())
         .await
         .unwrap();
@@ -1176,6 +1178,17 @@ async fn every_response_has_security_headers(db: PgPool) {
             .to_str()
             .unwrap()
             .contains("script-src 'self'")
+    );
+    // The service worker fetches pages and gift details itself; its CSP must allow that.
+    let res = app
+        .oneshot(Request::get("/sw.js").body(Body::empty()).unwrap())
+        .await
+        .unwrap();
+    assert!(
+        res.headers()[header::CONTENT_SECURITY_POLICY]
+            .to_str()
+            .unwrap()
+            .contains("connect-src 'self'")
     );
 }
 
@@ -1448,4 +1461,49 @@ async fn opened_gifts_are_received_by_the_opener(db: PgPool) {
             "{list}"
         );
     }
+}
+
+#[sqlx::test]
+async fn ios_app_token_from_cookie_gets_the_push(db: PgPool) {
+    let (app, rec) = setup(db);
+    let gift = |bearer: String| {
+        let app = app.clone();
+        async move {
+            let (st, g) = call(
+                &app,
+                "POST",
+                "/api/gifts",
+                Some(&bearer),
+                Some(json!({"recipient_label": "Mormor", "from_label": "Ola", "amount_nok": 500, "theme": "jul", "wrapping": "gull"})),
+            )
+            .await;
+            assert_eq!(st, StatusCode::CREATED, "{g}");
+            (
+                g["id"].as_str().unwrap().to_string(),
+                g["token"].as_str().unwrap().to_string(),
+            )
+        }
+    };
+    let new = || async {
+        let (_, d) = call(&app, "POST", "/api/devices", None, None).await;
+        d["bearer"].as_str().unwrap().to_string()
+    };
+    let visit = |bearer: &str, apns: &str| {
+        Request::get("/app")
+            .header(header::COOKIE, format!("pg_enhet={bearer}; apns={apns}"))
+            .body(Body::empty())
+            .unwrap()
+    };
+    let token = "ab".repeat(32);
+    let (old, phone) = (new().await, new().await);
+    // Logged in as someone else earlier on the same phone, then here: only the latest keeps it.
+    send(&app, visit(&old, &token)).await;
+    send(&app, visit(&phone, &token)).await;
+    send(&app, visit(&phone, "not-hex")).await; // ignored, the good one stays
+    let (_, tok_old) = gift(old).await;
+    let (id, tok) = gift(phone).await;
+    form(&app, &format!("/g/{tok_old}/open"), None, "").await;
+    form(&app, &format!("/g/{tok}/open"), None, "").await;
+    assert_eq!(rec.endpoints(), [format!("apns:{token}")]);
+    assert_eq!(rec.0.lock().unwrap()[0].1, id);
 }

@@ -65,6 +65,8 @@ pub fn router(limit: &crate::Limit, login: &crate::Limit) -> Router<AppState> {
 
 /// The web app keeps the bearer in this HttpOnly cookie; native apps send the header.
 pub const DEVICE_COOKIE: &str = "pg_enhet";
+/// Set by the iOS app (never by the server): its APNs device token, hex.
+const APNS_COOKIE: &str = "apns";
 
 /// The calling giver's device, from `Authorization: Bearer` or the device cookie.
 pub struct Device {
@@ -91,31 +93,53 @@ pub async fn authenticate(s: &AppState, headers: &HeaderMap) -> ApiResult<Option
         .get(header::AUTHORIZATION)
         .and_then(|v| v.to_str().ok())
         .and_then(|v| v.strip_prefix("Bearer "));
-    let cookie = || {
+    let cookie = |name: &str| {
         headers
             .get_all(header::COOKIE)
             .iter()
             .filter_map(|v| v.to_str().ok())
             .flat_map(|v| v.split(';'))
-            .find_map(|c| c.trim().strip_prefix(DEVICE_COOKIE)?.strip_prefix('='))
+            .find_map(|c| c.trim().strip_prefix(name)?.strip_prefix('='))
+            .map(str::to_owned)
     };
-    let Some((id, secret)) = header.or_else(cookie).and_then(|b| b.split_once('.')) else {
+    let Some((id, secret)) = header
+        .map(str::to_owned)
+        .or_else(|| cookie(DEVICE_COOKIE))
+        .and_then(|b| b.split_once('.').map(|(a, b)| (a.to_owned(), b.to_owned())))
+    else {
         return Ok(None);
     };
     let stored: Option<(String, String, bool)> = sqlx::query_as(
         "SELECT d.secret_hash, d.account_id, a.email_hash IS NOT NULL \
          FROM device d JOIN account a ON a.id = d.account_id WHERE d.id = $1",
     )
-    .bind(id)
+    .bind(&id)
     .fetch_optional(&s.db)
     .await?;
-    Ok(stored
-        .filter(|(hash, ..)| constant_eq(hash.as_bytes(), token::hash_secret(secret).as_bytes()))
+    let dev = stored
+        .filter(|(hash, ..)| constant_eq(hash.as_bytes(), token::hash_secret(&secret).as_bytes()))
         .map(|(_, account_id, signed_in)| Device {
-            id: id.to_string(),
+            id,
             account_id,
             signed_in,
-        }))
+        });
+    if let (Some(dev), Some(apns)) = (&dev, cookie(APNS_COOKIE).filter(|t| apns_token(t))) {
+        // The token follows the phone: off any other device row (an earlier login), onto this one.
+        sqlx::query(
+            "WITH off AS (UPDATE device SET apns_token = NULL WHERE apns_token = $1 AND id <> $2) \
+             UPDATE device SET apns_token = $1 WHERE id = $2 AND apns_token IS DISTINCT FROM $1",
+        )
+        .bind(apns)
+        .bind(&dev.id)
+        .execute(&s.db)
+        .await?;
+    }
+    Ok(dev)
+}
+
+/// APNs device tokens are 32 bytes today; Apple says to expect them to grow.
+fn apns_token(t: &str) -> bool {
+    (64..=200).contains(&t.len()) && t.bytes().all(|b| b.is_ascii_hexdigit())
 }
 
 pub(crate) fn constant_eq(a: &[u8], b: &[u8]) -> bool {
@@ -915,22 +939,32 @@ pub async fn open(s: &AppState, tok: &str, recipient: Option<&str>) -> ApiResult
     .execute(&s.db)
     .await?;
     if opened.rows_affected() == 1 {
-        let targets: Vec<(String, String, String)> = sqlx::query_as(
-            "SELECT d.push_endpoint, d.push_p256dh, d.push_auth \
+        type Row = (
+            Option<String>,
+            Option<String>,
+            Option<String>,
+            Option<String>,
+        );
+        let targets: Vec<Row> = sqlx::query_as(
+            "SELECT d.push_endpoint, d.push_p256dh, d.push_auth, d.apns_token \
              FROM contribution c JOIN device d ON d.account_id = c.account_id \
-             WHERE c.gift_id = $1 AND d.push_endpoint IS NOT NULL \
-             AND d.push_p256dh IS NOT NULL AND d.push_auth IS NOT NULL",
+             WHERE c.gift_id = $1 AND (d.push_endpoint IS NOT NULL OR d.apns_token IS NOT NULL)",
         )
         .bind(&g.id)
         .fetch_all(&s.db)
         .await?;
-        for (endpoint, p256dh, auth) in targets {
-            let target = PushTarget {
-                endpoint,
-                p256dh,
-                auth,
-            };
-            s.notifier.gift_opened(&target, &g.id);
+        for (endpoint, p256dh, auth, apns) in targets {
+            if let (Some(endpoint), Some(p256dh), Some(auth)) = (endpoint, p256dh, auth) {
+                let web = PushTarget::Web {
+                    endpoint,
+                    p256dh,
+                    auth,
+                };
+                s.notifier.gift_opened(&web, &g.id);
+            }
+            if let Some(token) = apns {
+                s.notifier.gift_opened(&PushTarget::Apns(token), &g.id);
+            }
         }
         s.publish(tok, "opened").await?;
     }

@@ -51,8 +51,13 @@ spec:
             - { name: MAIL_FROM, value: no-reply@pengegave.eu }
             # iOS Universal Links: serves /.well-known/apple-app-site-association (native/README.md).
             - { name: APPLE_APP_ID, value: 5SX2347529.eu.pengegave.ios }
+            # Push to the iOS app (APNs). Without the `apns` secret these pushes are only logged.
+            - { name: APNS_KEY_FILE, value: /apns/key.p8 }
+            - name: APNS_KEY_ID
+              valueFrom: { secretKeyRef: { name: apns, key: key-id, optional: true } }
           volumeMounts:
             - { name: vapid, mountPath: /vapid, readOnly: true }
+            - { name: apns, mountPath: /apns, readOnly: true }
           readinessProbe:
             httpGet: { path: /healthz, port: http }
             periodSeconds: 5
@@ -69,6 +74,8 @@ spec:
       volumes:
         - name: vapid
           secret: { secretName: vapid }
+        - name: apns
+          secret: { secretName: apns, optional: true, items: [{ key: key.p8, path: key.p8 }] }
 ---
 apiVersion: policy/v1
 kind: PodDisruptionBudget

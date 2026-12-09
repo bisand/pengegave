@@ -87,10 +87,30 @@ for f in gen/apple/Assets.xcassets/AppIcon.appiconset/*.png; do
 done
 ```
 
+## Push (APNs)
+
+- "Slå på varsler" in the app goes to `/app/varsler`; the shell catches it and asks iOS (or opens
+  Settings if the user said no before). A link to `https://pengegave.eu/app/varsler` does the same.
+- With permission, the app registers every launch and puts the device token in the WebView's
+  `apns` cookie. The server stores it on the device the `pg_enhet` cookie names (`device.apns_token`).
+  `app=ios` tells the web client it runs here.
+- A tap on a push opens `/app/gave/{gift_id}`, also from a cold start.
+- Server side: `ApnsNotifier` in `src/notify.rs`, needs `APNS_KEY_FILE` (.p8), `APNS_KEY_ID` and
+  `APPLE_APP_ID`. The key ("Pengegave APNs", BL75RYFJ52) is Production-only and limited to
+  `eu.pengegave.ios`: TestFlight and App Store builds. Builds run from Xcode use the sandbox and
+  need a second, Sandbox key plus `APNS_SANDBOX=1` on a test server.
+- The bundle id needs the **Push Notifications** capability at developer.apple.com (automatic
+  signing adds it). `aps-environment` is in the entitlements; export switches it to production.
+- Simulator test: `xcrun simctl push booted eu.pengegave.ios payload.apns` with
+  `{"aps":{"alert":"Test"},"gift_id":"<id>"}`.
+
+## Privacy manifest
+
+`gen/apple/pengegave-app_iOS/PrivacyInfo.xcprivacy` declares the collected data (same as
+`docs/APP_STORE.md`) and the required-reason APIs found in the binary: file timestamps (Rust std
+`stat`), system boot time (`systemUptime`) and active keyboards. After adding a dependency, check
+again with `nm -u` / `strings` on the built `Pengegave.debug.dylib`.
+
 ## Not done yet
 
-- Native push (APNs): the server sends Web Push only, and WKWebView in an app does not get
-  Web Push. Needs an APNs key, a device-token route and an `ApnsNotifier` beside
-  `WebPushNotifier`. Until then the app shows gifts, but pushes go to the browser or home-screen
-  PWA. A tap on an APNs push should open `/app/gave/{id}` the same way a Universal Link does.
 - Android.

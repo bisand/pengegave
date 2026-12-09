@@ -12,10 +12,15 @@ use web_push::{
 };
 
 #[derive(Debug, Clone)]
-pub struct PushTarget {
-    pub endpoint: String,
-    pub p256dh: String,
-    pub auth: String,
+pub enum PushTarget {
+    /// A browser's `PushSubscription`.
+    Web {
+        endpoint: String,
+        p256dh: String,
+        auth: String,
+    },
+    /// The iOS app's APNs device token, hex.
+    Apns(String),
 }
 
 pub trait Notifier: Send + Sync {
@@ -33,7 +38,7 @@ pub struct LogNotifier;
 
 impl Notifier for LogNotifier {
     fn gift_opened(&self, target: &PushTarget, gift_id: &str) {
-        tracing::info!(endpoint = %target.endpoint, gift_id, "would send push: gift opened");
+        tracing::info!(?target, gift_id, "would send push: gift opened");
     }
 }
 
@@ -72,8 +77,12 @@ impl WebPushNotifier {
         })
     }
 
-    async fn send(&self, target: PushTarget, gift_id: String) -> Result<(), WebPushError> {
-        let info = SubscriptionInfo::new(target.endpoint, target.p256dh, target.auth);
+    async fn send(
+        &self,
+        (endpoint, p256dh, auth): (String, String, String),
+        gift_id: String,
+    ) -> Result<(), WebPushError> {
+        let info = SubscriptionInfo::new(endpoint, p256dh, auth);
         let mut sig = self.vapid.clone().add_sub_info(&info);
         sig.add_claim("sub", self.subject.as_str());
         let payload = serde_json::json!({ "gift_id": gift_id }).to_string();
@@ -106,10 +115,20 @@ fn http02_status(code: u16) -> http02::StatusCode {
 
 impl Notifier for WebPushNotifier {
     fn gift_opened(&self, target: &PushTarget, gift_id: &str) {
-        let (this, target, gift_id) = (self.clone(), target.clone(), gift_id.to_string());
+        let PushTarget::Web {
+            endpoint,
+            p256dh,
+            auth,
+        } = target.clone()
+        else {
+            return;
+        };
+        let (this, gift_id) = (self.clone(), gift_id.to_string());
         tokio::spawn(async move {
-            let endpoint = target.endpoint.clone();
-            match this.send(target, gift_id.clone()).await {
+            match this
+                .send((endpoint.clone(), p256dh, auth), gift_id.clone())
+                .await
+            {
                 Ok(()) => {}
                 // 404/410: the browser dropped the subscription; stop trying it.
                 Err(WebPushError::EndpointNotFound(_) | WebPushError::EndpointNotValid(_)) => {
@@ -132,5 +151,189 @@ impl Notifier for WebPushNotifier {
 
     fn public_key(&self) -> Option<String> {
         Some(self.public_key.clone())
+    }
+}
+
+/// APNs with a token-based (.p8) key, for the iOS app. Cheap to clone.
+#[derive(Clone)]
+pub struct ApnsNotifier {
+    key: openssl::ec::EcKey<openssl::pkey::Private>,
+    key_id: String,
+    team_id: String,
+    /// The app's bundle id.
+    topic: String,
+    /// `https://api.push.apple.com` or the sandbox, for Xcode debug builds.
+    host: String,
+    http: reqwest::Client,
+    db: sqlx::PgPool,
+    /// Apple refuses a fresh token more often than every 20 minutes; it expires after 60.
+    jwt: Arc<std::sync::Mutex<(i64, String)>>,
+}
+
+impl ApnsNotifier {
+    /// `app_id` is `TEAMID.bundle.id` (`APPLE_APP_ID`); `p8` the key from developer.apple.com.
+    pub fn new(
+        p8: &[u8],
+        key_id: String,
+        app_id: &str,
+        sandbox: bool,
+        db: sqlx::PgPool,
+    ) -> Result<Self, Box<dyn std::error::Error>> {
+        let (team_id, topic) = app_id
+            .split_once('.')
+            .ok_or("APPLE_APP_ID is TEAMID.bundle.id")?;
+        Ok(Self {
+            key: openssl::pkey::PKey::private_key_from_pem(p8)?.ec_key()?,
+            key_id,
+            team_id: team_id.into(),
+            topic: topic.into(),
+            host: if sandbox {
+                "https://api.sandbox.push.apple.com".into()
+            } else {
+                "https://api.push.apple.com".into()
+            },
+            http: reqwest::Client::builder()
+                .timeout(std::time::Duration::from_secs(10))
+                .redirect(reqwest::redirect::Policy::none())
+                .build()?,
+            db,
+            jwt: Arc::new(std::sync::Mutex::new((0, String::new()))),
+        })
+    }
+
+    fn jwt(&self) -> Result<String, openssl::error::ErrorStack> {
+        let now = crate::now();
+        let mut cached = self.jwt.lock().expect("jwt lock");
+        if now - cached.0 > 40 * 60 {
+            *cached = (now, apns_jwt(&self.key, &self.key_id, &self.team_id, now)?);
+        }
+        Ok(cached.1.clone())
+    }
+
+    async fn send(&self, token: &str, gift_id: &str) -> Result<(), String> {
+        // Apple shows this text as is; it names nothing personal, like the web push fallback.
+        let payload = serde_json::json!({
+            "aps": {
+                "alert": { "title": "Gaven er åpnet! 🎁", "body": "Trykk for å se den og sende pengene." },
+                "sound": "default",
+            },
+            "gift_id": gift_id,
+        });
+        let res = self
+            .http
+            .post(format!("{}/3/device/{token}", self.host))
+            .bearer_auth(self.jwt().map_err(|e| e.to_string())?)
+            .header("apns-topic", &self.topic)
+            .header("apns-push-type", "alert")
+            .header("apns-priority", "10")
+            .header("apns-expiration", (crate::now() + 24 * 60 * 60).to_string())
+            .header("apns-collapse-id", gift_id)
+            .json(&payload)
+            .send()
+            .await
+            .map_err(|e| e.to_string())?;
+        if res.status().is_success() {
+            return Ok(());
+        }
+        let status = res.status().as_u16();
+        Err(format!("{status} {}", res.text().await.unwrap_or_default()))
+    }
+}
+
+/// ES256 provider token: `{alg, kid}.{iss, iat}`, signature as raw r || s.
+fn apns_jwt(
+    key: &openssl::ec::EcKey<openssl::pkey::Private>,
+    key_id: &str,
+    team_id: &str,
+    iat: i64,
+) -> Result<String, openssl::error::ErrorStack> {
+    let b64 = |b: &[u8]| Base64UrlSafeNoPadding::encode_to_string(b).expect("base64");
+    let head = b64(serde_json::json!({ "alg": "ES256", "kid": key_id })
+        .to_string()
+        .as_bytes());
+    let claims = b64(serde_json::json!({ "iss": team_id, "iat": iat })
+        .to_string()
+        .as_bytes());
+    let msg = format!("{head}.{claims}");
+    let sig = openssl::ecdsa::EcdsaSig::sign(&openssl::sha::sha256(msg.as_bytes()), key)?;
+    let mut raw = sig.r().to_vec_padded(32)?;
+    raw.extend(sig.s().to_vec_padded(32)?);
+    Ok(format!("{msg}.{}", b64(&raw)))
+}
+
+impl Notifier for ApnsNotifier {
+    fn gift_opened(&self, target: &PushTarget, gift_id: &str) {
+        let PushTarget::Apns(token) = target.clone() else {
+            return;
+        };
+        let (this, gift_id) = (self.clone(), gift_id.to_string());
+        tokio::spawn(async move {
+            match this.send(&token, &gift_id).await {
+                Ok(()) => {}
+                // The app was deleted or the token belongs to the other APNs environment.
+                Err(e) if e.starts_with("410") || e.contains("BadDeviceToken") => {
+                    tracing::info!(gift_id, error = %e, "APNs token gone, clearing it");
+                    let r =
+                        sqlx::query("UPDATE device SET apns_token = NULL WHERE apns_token = $1")
+                            .bind(&token)
+                            .execute(&this.db)
+                            .await;
+                    if let Err(e) = r {
+                        tracing::warn!(error = %e, "could not clear APNs token");
+                    }
+                }
+                Err(e) => tracing::warn!(gift_id, error = %e, "APNs push failed"),
+            }
+        });
+    }
+}
+
+/// Web Push and APNs side by side; a missing one only logs.
+pub struct Push {
+    pub web: Option<WebPushNotifier>,
+    pub apns: Option<ApnsNotifier>,
+}
+
+impl Notifier for Push {
+    fn gift_opened(&self, target: &PushTarget, gift_id: &str) {
+        let n: Option<&dyn Notifier> = match target {
+            PushTarget::Web { .. } => self.web.as_ref().map(|n| n as _),
+            PushTarget::Apns(_) => self.apns.as_ref().map(|n| n as _),
+        };
+        n.unwrap_or(&LogNotifier).gift_opened(target, gift_id);
+    }
+
+    fn public_key(&self) -> Option<String> {
+        self.web.as_ref().and_then(|w| w.public_key())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use ct_codecs::Decoder;
+    use openssl::{bn::BigNum, ec::*, ecdsa::EcdsaSig, nid::Nid};
+
+    use super::*;
+
+    #[test]
+    fn apns_jwt_verifies() {
+        let key =
+            EcKey::generate(&EcGroup::from_curve_name(Nid::X9_62_PRIME256V1).unwrap()).unwrap();
+        let jwt = apns_jwt(&key, "KEY123", "TEAM", 1_700_000_000).unwrap();
+        let (msg, sig) = jwt.rsplit_once('.').unwrap();
+        let sig = ct_codecs::Base64UrlSafeNoPadding::decode_to_vec(sig, None).unwrap();
+        assert_eq!(sig.len(), 64);
+        let sig = EcdsaSig::from_private_components(
+            BigNum::from_slice(&sig[..32]).unwrap(),
+            BigNum::from_slice(&sig[32..]).unwrap(),
+        )
+        .unwrap();
+        assert!(
+            sig.verify(&openssl::sha::sha256(msg.as_bytes()), &key)
+                .unwrap()
+        );
+        let head = msg.split('.').next().unwrap();
+        let head = ct_codecs::Base64UrlSafeNoPadding::decode_to_vec(head, None).unwrap();
+        assert_eq!(head, br#"{"alg":"ES256","kid":"KEY123"}"#);
     }
 }

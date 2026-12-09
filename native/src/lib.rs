@@ -11,6 +11,8 @@ use tauri_plugin_opener::OpenerExt;
 const BASE: &str = "https://pengegave.eu";
 /// Server link that starts the in-app scanner; in a browser it shows instructions.
 const SCAN_PATH: &str = "/app/skann";
+/// Where the web client sends "Slå på varsler" in the app; we ask iOS instead.
+const PUSH_PATH: &str = "/app/varsler";
 
 /// True while the camera is up.
 static SCANNING: AtomicBool = AtomicBool::new(false);
@@ -21,6 +23,8 @@ enum Route {
     App,
     /// "Skann QR-kode": we open the camera instead.
     Scan,
+    /// "Slå på varsler": we ask iOS for notifications.
+    Push,
     /// Pages bundled in `dist/`.
     Local,
     /// Vipps and the rest of the web: handed to the system.
@@ -34,6 +38,7 @@ fn route(url: &Url) -> Route {
         _ if url.host_str() == Some("tauri.localhost") => Route::Local,
         _ if url.origin() != base.origin() => Route::External,
         _ if url.path() == SCAN_PATH && url.query().is_none() => Route::Scan,
+        _ if url.path() == PUSH_PATH => Route::Push,
         _ => Route::App,
     }
 }
@@ -70,6 +75,11 @@ fn on_navigation(app: &AppHandle, url: &Url) -> bool {
         }
         Route::Scan => {
             start_scan(app);
+            false
+        }
+        Route::Push => {
+            #[cfg(target_os = "ios")]
+            push::ask(app);
             false
         }
         Route::External => {
@@ -236,6 +246,250 @@ mod scroll {
     }
 }
 
+/// APNs. The device token reaches the server as the `apns` cookie, which the server reads
+/// with the device cookie on the next request. `app=ios` tells the web client to send
+/// "Slå på varsler" to [`PUSH_PATH`] instead of trying Web Push. A tapped push opens the gift.
+#[cfg(target_os = "ios")]
+mod push {
+    use std::{
+        ptr::NonNull,
+        sync::{
+            Mutex, OnceLock,
+            atomic::{AtomicBool, Ordering},
+        },
+    };
+
+    use block2::{DynBlock, RcBlock};
+    use objc2::{
+        AllocAnyThread, define_class, msg_send,
+        rc::Retained,
+        runtime::{AnyClass, AnyObject, Bool, ProtocolObject, Sel},
+        sel,
+    };
+    use objc2_foundation::{
+        NSData, NSDictionary, NSError, NSHTTPCookie, NSHTTPCookieDomain, NSHTTPCookieName,
+        NSHTTPCookiePath, NSHTTPCookieSecure, NSHTTPCookieValue, NSObject, NSObjectProtocol,
+        NSString,
+    };
+    use objc2_user_notifications::{
+        UNAuthorizationOptions, UNAuthorizationStatus, UNNotification,
+        UNNotificationPresentationOptions, UNNotificationResponse, UNNotificationSettings,
+        UNUserNotificationCenter, UNUserNotificationCenterDelegate,
+    };
+    use tauri::{AppHandle, Url};
+    use tauri_plugin_opener::OpenerExt;
+
+    use super::{BASE, go};
+
+    static APP: OnceLock<AppHandle> = OnceLock::new();
+    /// A gift whose push was tapped before the window was there (cold start).
+    static PENDING: Mutex<Option<String>> = Mutex::new(None);
+    /// The user tapped "Slå på varsler": reload the page once the token is in.
+    static ASKED: AtomicBool = AtomicBool::new(false);
+
+    define_class!(
+        #[unsafe(super(NSObject))]
+        #[name = "PengegavePush"]
+        struct Delegate;
+
+        unsafe impl NSObjectProtocol for Delegate {}
+
+        unsafe impl UNUserNotificationCenterDelegate for Delegate {
+            /// In the foreground too, as a banner.
+            #[unsafe(method(userNotificationCenter:willPresentNotification:withCompletionHandler:))]
+            fn will_present(
+                &self,
+                _center: &UNUserNotificationCenter,
+                _n: &UNNotification,
+                done: &DynBlock<dyn Fn(UNNotificationPresentationOptions)>,
+            ) {
+                done.call((UNNotificationPresentationOptions::Banner
+                    | UNNotificationPresentationOptions::List
+                    | UNNotificationPresentationOptions::Sound,));
+            }
+
+            #[unsafe(method(userNotificationCenter:didReceiveNotificationResponse:withCompletionHandler:))]
+            fn did_receive(
+                &self,
+                _center: &UNUserNotificationCenter,
+                response: &UNNotificationResponse,
+                done: &DynBlock<dyn Fn()>,
+            ) {
+                let info = response.notification().request().content().userInfo();
+                let id = info
+                    .objectForKey(&NSString::from_str("gift_id"))
+                    .and_then(|v| v.downcast::<NSString>().ok())
+                    .map(|v| v.to_string());
+                if let Some(id) = id.filter(|id| gift_id(id)) {
+                    match APP.get() {
+                        Some(app) => go(app, gift_url(&id)),
+                        None => *PENDING.lock().unwrap() = Some(id),
+                    }
+                }
+                done.call(());
+            }
+        }
+    );
+
+    /// Gift ids are UUIDs; anything else in a payload is ignored.
+    fn gift_id(id: &str) -> bool {
+        !id.is_empty() && id.len() <= 64 && id.chars().all(|c| c.is_ascii_hexdigit() || c == '-')
+    }
+
+    fn gift_url(id: &str) -> Url {
+        Url::parse(BASE)
+            .and_then(|u| u.join(&format!("/app/gave/{id}")))
+            .expect("valid gift url")
+    }
+
+    /// Before the event loop: iOS delivers a tap that launched the app right at launch.
+    pub fn early() {
+        let center = UNUserNotificationCenter::currentNotificationCenter();
+        let delegate: Retained<Delegate> =
+            unsafe { msg_send![super(Delegate::alloc().set_ivars(())), init] };
+        center.setDelegate(Some(ProtocolObject::from_ref(&*delegate)));
+        std::mem::forget(delegate); // the center holds its delegate weakly
+    }
+
+    /// In `setup`, once the window exists. Main thread.
+    pub fn install(app: &AppHandle) {
+        let _ = APP.set(app.clone());
+        if let Some(id) = PENDING.lock().unwrap().take() {
+            go(app, gift_url(&id));
+        }
+        // tao declares the app delegate; UIKit looks these up when the token arrives.
+        let cls = AnyClass::get(c"AppDelegate").expect("tao's AppDelegate");
+        unsafe {
+            let add = |sel: Sel, imp: objc2::runtime::Imp| {
+                objc2::ffi::class_addMethod(
+                    (cls as *const AnyClass).cast_mut(),
+                    sel,
+                    imp,
+                    c"v@:@@".as_ptr(),
+                )
+            };
+            add(
+                sel!(application:didRegisterForRemoteNotificationsWithDeviceToken:),
+                std::mem::transmute::<
+                    extern "C-unwind" fn(&AnyObject, Sel, &AnyObject, &NSData),
+                    objc2::runtime::Imp,
+                >(registered),
+            );
+            add(
+                sel!(application:didFailToRegisterForRemoteNotificationsWithError:),
+                std::mem::transmute::<
+                    extern "C-unwind" fn(&AnyObject, Sel, &AnyObject, &NSError),
+                    objc2::runtime::Imp,
+                >(failed),
+            );
+        }
+        set_cookie("app", "ios", None);
+        // Tokens can change; Apple asks for a fresh one every launch.
+        with_status(|s| {
+            if allowed(s) {
+                register();
+            }
+        });
+    }
+
+    /// "Slå på varsler": ask, or send the user to Settings if they said no before.
+    pub fn ask(app: &AppHandle) {
+        let app = app.clone();
+        with_status(move |status| {
+            if allowed(status) {
+                ASKED.store(true, Ordering::SeqCst);
+                register();
+            } else if status == UNAuthorizationStatus::Denied {
+                let _ = app.opener().open_url("app-settings:", None::<&str>);
+            } else {
+                let center = UNUserNotificationCenter::currentNotificationCenter();
+                let done = RcBlock::new(|granted: Bool, _: *mut NSError| {
+                    if granted.as_bool() {
+                        ASKED.store(true, Ordering::SeqCst);
+                        register();
+                    }
+                });
+                center.requestAuthorizationWithOptions_completionHandler(
+                    UNAuthorizationOptions::Alert | UNAuthorizationOptions::Sound,
+                    &done,
+                );
+            }
+        });
+    }
+
+    fn allowed(s: UNAuthorizationStatus) -> bool {
+        s == UNAuthorizationStatus::Authorized
+            || s == UNAuthorizationStatus::Provisional
+            || s == UNAuthorizationStatus::Ephemeral
+    }
+
+    fn with_status(f: impl Fn(UNAuthorizationStatus) + 'static) {
+        let done = RcBlock::new(move |s: NonNull<UNNotificationSettings>| {
+            f(unsafe { s.as_ref() }.authorizationStatus())
+        });
+        UNUserNotificationCenter::currentNotificationCenter()
+            .getNotificationSettingsWithCompletionHandler(&done);
+    }
+
+    /// Any thread: UIKit wants this on the main one.
+    fn register() {
+        unsafe {
+            let ui: *mut AnyObject = msg_send![objc2::class!(UIApplication), sharedApplication];
+            let _: () = msg_send![
+                ui,
+                performSelectorOnMainThread: sel!(registerForRemoteNotifications),
+                withObject: std::ptr::null::<AnyObject>(),
+                waitUntilDone: false
+            ];
+        }
+    }
+
+    extern "C-unwind" fn registered(_: &AnyObject, _: Sel, _: &AnyObject, token: &NSData) {
+        let hex: String = token.to_vec().iter().map(|b| format!("{b:02x}")).collect();
+        let reload = ASKED.swap(false, Ordering::SeqCst);
+        set_cookie(
+            "apns",
+            &hex,
+            reload.then(|| Url::parse(BASE).unwrap().join("/app").unwrap()),
+        );
+    }
+
+    extern "C-unwind" fn failed(_: &AnyObject, _: Sel, _: &AnyObject, err: &NSError) {
+        ASKED.store(false, Ordering::SeqCst);
+        eprintln!("APNs registration failed: {err:?}");
+    }
+
+    /// A session cookie for our site in the WebView's own store; set again every launch.
+    fn set_cookie(name: &str, value: &str, then: Option<Url>) {
+        let vals = [name, value, "pengegave.eu", "/", "TRUE"].map(NSString::from_str);
+        let vals: Vec<&AnyObject> = vals.iter().map(|v| v.as_ref()).collect();
+        let keys = unsafe {
+            [
+                NSHTTPCookieName,
+                NSHTTPCookieValue,
+                NSHTTPCookieDomain,
+                NSHTTPCookiePath,
+                NSHTTPCookieSecure,
+            ]
+        };
+        let props = NSDictionary::from_slices(&keys, &vals);
+        let Some(cookie) = (unsafe { NSHTTPCookie::cookieWithProperties(&props) }) else {
+            return;
+        };
+        let done = RcBlock::new(move || {
+            if let (Some(app), Some(url)) = (APP.get(), then.clone()) {
+                go(app, url);
+            }
+        });
+        unsafe {
+            let store: *mut AnyObject =
+                msg_send![objc2::class!(WKWebsiteDataStore), defaultDataStore];
+            let jar: *mut AnyObject = msg_send![store, httpCookieStore];
+            let _: () = msg_send![jar, setCookie: &*cookie, completionHandler: &*done];
+        }
+    }
+}
+
 #[cfg(not(target_os = "ios"))]
 fn start_scan(app: &AppHandle) {
     go(app, local("uten-kamera.html"));
@@ -248,6 +502,8 @@ fn stop_scan(_: &AppHandle) {
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    #[cfg(target_os = "ios")]
+    push::early();
     let builder = tauri::Builder::default()
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_deep_link::init());
@@ -269,11 +525,17 @@ pub fn run() {
                 .build()?;
             #[cfg(target_os = "ios")]
             window.with_webview(|wv| scroll::install(wv.inner()))?;
+            #[cfg(target_os = "ios")]
+            push::install(app.handle());
             #[cfg(not(target_os = "ios"))]
             let _ = window;
             // Universal Links: a gift QR code scanned with the iPhone camera, or a shared link.
+            // Through on_navigation, so /app/skann and /app/varsler links work from outside too.
             let open = |app: &AppHandle, urls: Vec<Url>| {
-                if let Some(url) = urls.into_iter().find(|u| route(u) == Route::App) {
+                if let Some(url) = urls
+                    .into_iter()
+                    .find(|u| matches!(route(u), Route::App | Route::Scan | Route::Push))
+                {
                     go(app, url);
                 }
             };
@@ -302,6 +564,7 @@ mod tests {
         assert_eq!(r("https://pengegave.eu/app"), Route::App);
         assert_eq!(r("https://pengegave.eu/app/skann"), Route::Scan);
         assert_eq!(r("https://pengegave.eu/app/skann?feil=1"), Route::App);
+        assert_eq!(r("https://pengegave.eu/app/varsler"), Route::Push);
         assert_eq!(r("tauri://localhost/skann.html"), Route::Local);
         assert_eq!(r("vipps://"), Route::External);
         assert_eq!(r("https://pengegave.eu.evil.com/g/abc"), Route::External);

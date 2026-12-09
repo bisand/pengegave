@@ -6,6 +6,11 @@
 #   kubectl -n pengegave create secret generic vapid --from-file=vapid.pem
 #     (openssl ecparam -name prime256v1 -genkey -noout -out vapid.pem; keep a copy:
 #      a new key invalidates every push subscription)
+#   kubectl -n pengegave create secret generic apns \
+#     --from-file=key.p8=AuthKey_XXXXXXXXXX.p8 --from-literal=key-id=XXXXXXXXXX
+#     (developer.apple.com → Keys: "Pengegave APNs", key id BL75RYFJ52, Production, topic
+#      eu.pengegave.ios only; Apple lets you download the .p8 once. Optional: without it iOS
+#      pushes are only logged)
 #   kubectl -n pengegave create secret generic pengegave-db-s3 \
 #     --from-literal=ACCESS_KEY_ID=... --from-literal=ACCESS_SECRET_KEY=...
 #   kubectl -n pengegave create secret generic login \
