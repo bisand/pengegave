@@ -505,7 +505,60 @@ pub fn card_pdf(svg: &str) -> Result<Vec<u8>, String> {
         ..Default::default()
     };
     let tree = usvg::Tree::from_str(svg, &opt).map_err(|e| e.to_string())?;
-    svg2pdf::to_pdf(&tree, Default::default(), Default::default()).map_err(|e| e.to_string())
+    // usvg measures the SVG's millimetres in CSS px (96/in); at the default 72 dpi the
+    // page came out a third too big and "A6" printed as 14 × 20 cm.
+    let page = svg2pdf::PageOptions { dpi: 96.0 };
+    let pdf = svg2pdf::to_pdf(&tree, Default::default(), page).map_err(|e| e.to_string())?;
+    Ok(print_actual_size(pdf))
+}
+
+/// Appends an incremental update that asks viewers not to scale when printing
+/// (`/PrintScaling /None`), so an A6 card comes out of an A4 printer at 10,5 × 14,8 cm.
+/// Print dialogs that insist on "fit to page" still win; the card page says so.
+fn print_actual_size(mut pdf: Vec<u8>) -> Vec<u8> {
+    let text = String::from_utf8_lossy(&pdf).into_owned();
+    let after = |key: &str| -> Option<String> {
+        let i = text.rfind(key)? + key.len();
+        Some(
+            text[i..]
+                .trim_start()
+                .chars()
+                .take_while(|c| c.is_ascii_digit())
+                .collect(),
+        )
+    };
+    let (Some(root), Some(size), Some(prev)) = (after("/Root"), after("/Size"), after("startxref"))
+    else {
+        return pdf;
+    };
+    let catalog = match text.find(&format!("{root} 0 obj")) {
+        Some(i) => &text[i..],
+        None => return pdf,
+    };
+    let Some(pages) = catalog.find("/Pages").map(|i| {
+        catalog[i + 6..]
+            .trim_start()
+            .chars()
+            .take_while(|c| c.is_ascii_digit())
+            .collect::<String>()
+    }) else {
+        return pdf;
+    };
+    let info = after("/Info")
+        .filter(|s| !s.is_empty())
+        .map(|i| format!(" /Info {i} 0 R"))
+        .unwrap_or_default();
+    let obj_at = pdf.len() + 1;
+    let obj = format!(
+        "\n{root} 0 obj\n<< /Type /Catalog /Pages {pages} 0 R /ViewerPreferences << /PrintScaling /None >> >>\nendobj\n"
+    );
+    let xref_at = obj_at - 1 + obj.len();
+    let tail = format!(
+        "xref\n{root} 1\n{obj_at:010} 00000 n \ntrailer\n<< /Size {size} /Root {root} 0 R{info} /Prev {prev} >>\nstartxref\n{xref_at}\n%%EOF\n"
+    );
+    pdf.extend_from_slice(obj.as_bytes());
+    pdf.extend_from_slice(tail.as_bytes());
+    pdf
 }
 
 // ---------- motifs (100×100) ----------
@@ -697,6 +750,14 @@ mod tests {
                 });
                 let pdf = card_pdf(&svg).unwrap_or_else(|e| panic!("{} {}: {e}", o.key, p.key));
                 assert!(pdf.starts_with(b"%PDF"));
+                // A6 is 105 × 148 mm = 297.6 × 419.5 pt, and it prints at that size.
+                let text = String::from_utf8_lossy(&pdf);
+                assert!(
+                    text.contains("/MediaBox [0 0 297.63782 419.5276]"),
+                    "{}",
+                    o.key
+                );
+                assert!(text.contains("/PrintScaling /None") && text.ends_with("%%EOF\n"));
                 // The text is set in the embedded face, not dropped for a missing font.
                 assert!(
                     pdf.windows(8).any(|w| w == b"Fraunces"),

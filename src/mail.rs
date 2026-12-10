@@ -42,6 +42,8 @@ pub struct Postbud {
     pub key: String,
     /// A bare address; the display name is sent as `from_name`.
     pub from: String,
+    /// For the one-tap link in the code mail.
+    pub base_url: String,
     pub http: reqwest::Client,
 }
 
@@ -74,8 +76,10 @@ impl Mailer for Postbud {
             "to": to,
             "subject": format!("Koden din til Pengegave: {code}"),
             "text": format!(
-                "Koden din er {code}\n\nDen gjelder i 15 minutter.\n\n\
-                 Har du ikke prøvd å logge inn på pengegave.eu, kan du se bort fra denne e-posten."
+                "Koden din er {code}\n\nDen gjelder i 15 minutter. Skriv den inn, eller trykk her på samme \
+                 telefon: {base}/app/logg-inn/kode?kode={code}\n\n\
+                 Har du ikke prøvd å logge inn på pengegave.eu, kan du se bort fra denne e-posten.",
+                base = self.base_url.trim_end_matches('/'),
             ),
         })))
     }

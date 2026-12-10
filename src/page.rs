@@ -627,6 +627,10 @@ body.fest::before{content:"";position:fixed;inset:0;background:rgba(10,8,20,.42)
 .konto{margin:8px 0 0;color:var(--dempet)}
 .konto a,.konto .lenke{display:inline-block;padding:12px 0}
 .tekst{line-height:1.55}.tekst ul{padding-left:1.2em}.tekst li{margin:.45em 0}
+.tekst h2{font-size:1.25rem;margin:1.8em 0 .3em;padding-top:.9em;border-top:1px solid var(--kant)}
+.tekst .ingress{font-size:1.2rem;line-height:1.45}
+.tekst .steg li{padding-bottom:22px}
+.tekst .steg strong{display:block;font-size:1.1rem}
 .lenke{all:unset;color:var(--blekk);text-decoration:underline;cursor:pointer}
 
 /* forms */

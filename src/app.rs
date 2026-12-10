@@ -130,7 +130,7 @@ pub fn router(limit: &crate::Limit, login: &crate::Limit) -> Router<AppState> {
                 .route("/app/gave/{id}/kort.pdf", get(card_pdf))
                 .route("/app/gave/{id}/kort/send", axum::routing::post(card_mail))
                 .route("/app/logg-inn", get(login_form))
-                .route("/app/logg-inn/kode", axum::routing::post(login_code))
+                .route("/app/logg-inn/kode", get(login_code_form).post(login_code))
                 .route("/app/join/{jt}", get(join_form).post(join))
                 .route_layer(limit.clone()),
         )
@@ -190,11 +190,25 @@ fn info_page(title: &str, body: &str) -> Response {
     let body = body
         .replace("{OPERATOR}", OPERATOR)
         .replace("{SUPPORT}", SUPPORT);
-    page(title, &format!("<article class=\"tekst\">{body}</article>"))
+    let others: String = [
+        ("/om", "Slik virker det"),
+        ("/hjelp", "Hjelp"),
+        ("/personvern", "Personvern"),
+    ]
+    .iter()
+    .filter(|(_, t)| *t != title)
+    .map(|(href, t)| format!("<a href=\"{href}\">{t}</a>"))
+    .collect();
+    page(
+        title,
+        &format!("<article class=\"tekst\">{body}</article><nav class=\"bunn\">{others}</nav>"),
+    )
 }
 
-const ABOUT: &str = "<h1>Slik virker det</h1>\
-<p>Pengegave gjør pengegaver til noe du kan pakke inn og gi bort.</p>\
+const ABOUT: &str = "<div class=\"bunke\" aria-hidden=\"true\"><span class=\"konv papir-kraft\"><span class=\"strimmel\"></span></span>\
+<span class=\"konv papir-klassisk\"><span class=\"strimmel\"></span><span class=\"stempel\"></span></span></div>\
+<h1 class=\"hode\">Slik virker det</h1>\
+<p class=\"ingress\">Pengegave gjør pengegaver til noe du kan pakke inn og gi bort.</p>\
 <ol class=\"steg\">\
 <li><strong>Lag gaven.</strong> Skriv hvem den er til, hvor mye du vil gi og en hilsen. \
 Du får en QR-kode på et gavekort du kan skrive ut eller sende til deg selv.</li>\
@@ -209,7 +223,7 @@ gaven er åpnet, og ingen ser hva de andre ga.</p>\
 <p>Pengegave flytter aldri penger og ser aldri kontoen din. Kontoen din har ikke telefonnummer \
 eller e-postadresse. Pengegave er ikke laget av eller knyttet til Vipps.</p>";
 
-const PRIVACY: &str = "<h1>Personvern</h1>\
+const PRIVACY: &str = "<h1 class=\"hode\">Personvern</h1>\
 <p>{OPERATOR} er ansvarlig for opplysningene i Pengegave. Spørsmål om personvern sender du til \
 <a href=\"mailto:{SUPPORT}\">{SUPPORT}</a>.</p>\
 <h2>Det vi lagrer</h2><ul>\
@@ -243,7 +257,7 @@ og vi flytter aldri penger.</p>\
 bokstav b). Du kan be om innsyn, retting og sletting. Du sletter kontoen og alle gavene dine selv under \
 Innstillinger. Du kan også klage til Datatilsynet.</p>";
 
-const HELP: &str = "<h1>Hjelp</h1>\
+const HELP: &str = "<h1 class=\"hode\">Hjelp</h1>\
 <h2>Mottakeren får ikke åpnet gaven</h2>\
 <p>Be mottakeren skanne QR-koden med kameraet på telefonen. En gave med dato kan ikke åpnes før \
 den dagen. En avbrutt gave kan ikke åpnes.</p>\
@@ -252,8 +266,11 @@ den dagen. En avbrutt gave kan ikke åpnes.</p>\
 eller når nettsiden er lagt til på Hjem-skjermen. Har du sagt nei før, sender knappen i appen deg til \
 Innstillinger, der du kan slå varsler på.</p>\
 <h2>Hvordan sender jeg pengene?</h2>\
-<p>Når gaven er åpnet, viser gaven en knapp som kopierer beløpet og en som åpner Vipps. Velg mottakeren \
-i Vipps, lim inn beløpet og send. Trykk så «Jeg har sendt pengene».</p>\
+<p>Når gaven er åpnet, viser den én knapp: «Send … i Vipps». Den kopierer beløpet og åpner Vipps. Velg \
+mottakeren der, lim inn beløpet og send. Kom tilbake og trykk «Pengene er sendt».</p>\
+<h2>Kortet skrives ut i feil størrelse</h2>\
+<p>Velg «Faktisk størrelse» eller 100 % i utskriftsdialogen, ikke «Tilpass siden». Et A6-kort er \
+10,5 × 14,8 cm, altså en fjerdedel av et A4-ark.</p>\
 <h2>Kan jeg angre?</h2>\
 <p>Du kan avbryte en gave til pengene er sendt. Avbrutte gaver kan slettes.</p>\
 <h2>Gavene mine på flere telefoner</h2>\
@@ -1225,7 +1242,7 @@ async fn card_page(
          <div class=\"kort-forhand\">{svg}</div>\
          <nav class=\"piller\" aria-label=\"Størrelse\">{size_links}</nav>\
          <a class=\"knapp\" href=\"/app/gave/{gid}/kort.pdf?storrelse={z}\">Last ned PDF ({z_up})</a>\
-         <p class=\"hint midt\">Åpne PDF-en for å skrive den ut eller dele den.</p>\
+         <p class=\"hint midt\">Åpne PDF-en for å skrive den ut eller dele den. Skriv ut i faktisk størrelse, ikke «tilpass siden».</p>\
          {mail}{design_form}",
         svg = card_svg(&g, &url, size.0),
         z = size.0,
@@ -1418,15 +1435,27 @@ fn email_form(email: &str, error: &str) -> String {
     )
 }
 
-fn code_form(error: &str) -> String {
+#[derive(Deserialize, Default)]
+struct CodeQuery {
+    #[serde(default)]
+    kode: String,
+}
+
+/// The link in the code mail: the field comes filled in, one tap left.
+async fn login_code_form(Query(q): Query<CodeQuery>) -> Response {
+    page("Skriv inn koden", &code_form(&q.kode, ""))
+}
+
+fn code_form(code: &str, error: &str) -> String {
     format!(
         "{LOGIN_ENVELOPE}<h1 class=\"hode\">Skriv inn koden</h1>\
          <p>Vi har sendt deg en kode på åtte tegn, som ABCD-1234. Den gjelder i 15 minutter.</p>{error}\
          <form class=\"skjema\" method=\"post\" action=\"/app/logg-inn/kode\">\
          <label>Kode<input class=\"kode\" name=\"code\" autocomplete=\"one-time-code\" autocapitalize=\"characters\" \
-         autocorrect=\"off\" spellcheck=\"false\" maxlength=\"12\" placeholder=\"ABCD-1234\" required></label>\
+         autocorrect=\"off\" spellcheck=\"false\" maxlength=\"12\" placeholder=\"ABCD-1234\" required value=\"{}\"></label>\
          <button class=\"knapp\">Logg inn</button></form>\
-         <p class=\"hint midt\"><a href=\"/app/logg-inn\">Fikk du ingen e-post? Prøv igjen.</a></p>"
+         <p class=\"hint midt\"><a href=\"/app/logg-inn\">Fikk du ingen e-post? Prøv igjen.</a></p>",
+        esc(code)
     )
 }
 
@@ -1443,7 +1472,7 @@ async fn login_start(
     .await;
     match result {
         Ok(cookie) => {
-            let mut res = page("Skriv inn koden", &code_form(""));
+            let mut res = page("Skriv inn koden", &code_form("", ""));
             if let Some(c) = cookie.and_then(|c| c.parse().ok()) {
                 res.headers_mut().insert(header::SET_COOKIE, c);
             }
@@ -1460,7 +1489,7 @@ async fn login_code(State(s): State<AppState>, dev: Device, Form(f): Form<LoginF
     match crate::login::verify(&s, &dev, &f.code).await {
         Ok(()) => Redirect::to("/app").into_response(),
         Err(e) => match error_box(e) {
-            Ok(b) => page("Skriv inn koden", &code_form(&b)),
+            Ok(b) => page("Skriv inn koden", &code_form("", &b)),
             Err(r) => r,
         },
     }
