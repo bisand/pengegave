@@ -27,6 +27,7 @@ pub fn start() {
 fn wire_page() {
     vipps_button();
     preview();
+    code_field();
     haptics::opening();
     push();
 }
@@ -124,6 +125,45 @@ fn vipps_button() {
     });
     let _ = button.add_event_listener_with_callback("click", on_tap.as_ref().unchecked_ref());
     on_tap.forget();
+}
+
+/// "abcd1234" -> "ABCD-1234": the form the mail shows. The server ignores case and dashes
+/// anyway; this only makes what is typed look like what was sent.
+fn code_format(typed: &str) -> String {
+    let mut out = String::new();
+    for c in typed.chars().filter(char::is_ascii_alphanumeric).take(8) {
+        if out.len() == 4 {
+            out.push('-');
+        }
+        out.push(c.to_ascii_uppercase());
+    }
+    out
+}
+
+/// The login code gets its hyphen as it is typed or pasted.
+fn code_field() {
+    let Some(input) = web_sys::window()
+        .and_then(|w| w.document())
+        .and_then(|d| d.query_selector("input.kode").ok().flatten())
+    else {
+        return;
+    };
+    let field = input.clone();
+    let tidy = Closure::<dyn FnMut()>::new(move || {
+        let get = |key: &str| Reflect::get(&field, &key.into()).ok();
+        let Some(value) = get("value").and_then(|v| v.as_string()) else {
+            return;
+        };
+        // Only while typing at the end: rewriting mid-edit would throw the caret to the end.
+        let at_end = get("selectionStart").and_then(|v| v.as_f64())
+            == Some(value.encode_utf16().count() as f64);
+        let tidy = code_format(&value);
+        if at_end && tidy != value {
+            let _ = Reflect::set(&field, &"value".into(), &tidy.into());
+        }
+    });
+    let _ = input.add_event_listener_with_callback("input", tidy.as_ref().unchecked_ref());
+    tidy.forget();
 }
 
 /// The new-gift form's envelope follows what is typed: name, sender, amount, occasion, paper.
@@ -288,5 +328,19 @@ pub(crate) fn element(id: &str) -> Option<web_sys::Element> {
 fn status(text: &str) {
     if let Some(el) = element("push-status") {
         el.set_text_content(Some(text));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::code_format;
+
+    #[test]
+    fn code_gets_its_hyphen() {
+        assert_eq!(code_format("abcd"), "ABCD");
+        assert_eq!(code_format("abcd1"), "ABCD-1");
+        assert_eq!(code_format("ab cd-12 34x"), "ABCD-1234");
+        // Deleting back over the hyphen does not put it straight back.
+        assert_eq!(code_format("ABCD"), "ABCD");
     }
 }
