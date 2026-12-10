@@ -123,9 +123,12 @@ Innstillinger. Left aligned, one column, max 480px. Touch targets at least 48px.
 
 `src/design.rs` is the one source for occasions (colours plus a motif), gift papers and
 card sizes. The recipient page, the printed card and the app's choice swatches all read
-from it, so a gift looks the same on paper and on screen: the same motif above
-"Til {name}", the same paper on the box and on the card's top strip, the same serif
-(Fraunces Soft, OFL, embedded and served from `/fonts`). A new occasion is one line in
+from it, so a gift looks the same on paper and on screen. The printed card is the app's
+envelope: cream on a white sheet with a 7 mm margin every home printer can keep (little
+ink, nothing cut off), the gift's paper as the strip across the top, the occasion's motif
+as the stamp, "Til" and the name left-aligned, the greeting in italics, then the QR code
+and the sender. The same serif everywhere (Fraunces Soft, OFL, embedded and served from
+`/fonts`). A new occasion is one line in
 `OCCASIONS` plus a motif function; the card PDF test renders every occasion × paper.
 
 ## Navigation

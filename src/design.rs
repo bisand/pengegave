@@ -392,46 +392,66 @@ pub struct Card<'a> {
 }
 
 /// The card in millimetres on a 105 × 148.5 canvas, scaled to the chosen A size.
+///
+/// It is the app's envelope on paper (docs/DESIGN.md): cream, the gift's paper as a strip
+/// across the top, the occasion's motif as the stamp. The sheet itself stays white, with
+/// a margin every home printer can keep, so it costs little ink and nothing is cut off.
 pub fn card_svg(c: &Card) -> String {
+    const INK: &str = "#1a1230";
+    const MUTED: &str = "#5d5870";
     let (_, _, w, h) = size(c.size);
     let o = c.occasion;
     let p = c.paper;
     let mut s = format!(
         "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"{w}mm\" height=\"{h}mm\" \
          viewBox=\"0 0 105 148.5\" font-family=\"'Fraunces 72pt Soft', serif\" role=\"img\" \
-         aria-label=\"Gavekort til {to}\"><defs>{defs}</defs>\
-         <rect width=\"105\" height=\"148.5\" fill=\"{bg}\"/>\
-         <rect width=\"105\" height=\"20\" fill=\"{fill}\"/>\
-         <rect x=\"74\" width=\"7\" height=\"20\" fill=\"{band}\"/>\
-         <ellipse cx=\"72.5\" cy=\"20\" rx=\"5\" ry=\"2.6\" fill=\"none\" stroke=\"{band}\" stroke-width=\"1.6\"/>\
-         <ellipse cx=\"82.5\" cy=\"20\" rx=\"5\" ry=\"2.6\" fill=\"none\" stroke=\"{band}\" stroke-width=\"1.6\"/>\
-         <circle cx=\"77.5\" cy=\"20\" r=\"1.8\" fill=\"{band}\"/>\
-         <g transform=\"translate(39.5 25) scale(.26)\">{motif}</g>\
-         <text x=\"52.5\" y=\"64\" text-anchor=\"middle\" font-size=\"10\" font-weight=\"600\" fill=\"{fg}\">Til {to}</text>",
+         aria-label=\"Gavekort til {to}\"><defs>{defs}\
+         <clipPath id=\"kort\"><rect x=\"7\" y=\"7\" width=\"91\" height=\"134.5\" rx=\"3\"/></clipPath></defs>\
+         <rect width=\"105\" height=\"148.5\" fill=\"#fff\"/>\
+         <g clip-path=\"url(#kort)\"><rect x=\"7\" y=\"7\" width=\"91\" height=\"134.5\" fill=\"#fffdf8\"/>\
+         <rect x=\"7\" y=\"7\" width=\"91\" height=\"9\" fill=\"{fill}\"/></g>\
+         <rect x=\"7\" y=\"7\" width=\"91\" height=\"134.5\" rx=\"3\" fill=\"none\" stroke=\"{INK}\" stroke-opacity=\".28\" stroke-width=\".3\"/>\
+         <rect x=\"72\" y=\"23\" width=\"19\" height=\"22\" rx=\"1\" fill=\"{bg}\"/>\
+         <rect x=\"70.6\" y=\"21.6\" width=\"21.8\" height=\"24.8\" rx=\"1.4\" fill=\"none\" stroke=\"{INK}\" stroke-opacity=\".4\" stroke-width=\".3\" stroke-dasharray=\"1 .8\"/>\
+         <g transform=\"translate(74 26.5) scale(.15)\">{motif}</g>\
+         <text x=\"14\" y=\"29\" font-size=\"4.2\" fill=\"{MUTED}\">Til</text>",
         to = esc(c.to),
         defs = p.defs,
-        bg = o.bg,
         fill = p.fill,
-        band = p.band,
+        bg = o.bg,
         motif = (o.motif)(o.accent, o.fg),
-        fg = o.fg,
     );
-    for (i, line) in wrap(c.message.unwrap_or(""), 40, 3).iter().enumerate() {
+    // The name beside the stamp: two lines at most, smaller when it is long.
+    let name = wrap(c.to, 14, 2);
+    let (pt, lead) = if name.len() > 1 || c.to.chars().count() > 10 {
+        (7.0, 8.2)
+    } else {
+        (10.0, 10.0)
+    };
+    let mut y: f32 = 29.0;
+    for line in &name {
+        y += lead;
         let _ = write!(
             s,
-            "<text x=\"52.5\" y=\"{y}\" text-anchor=\"middle\" font-size=\"4.4\" font-style=\"italic\" fill=\"{fg}\">{l}</text>",
-            y = 72.0 + i as f32 * 5.6,
-            fg = o.fg,
+            "<text x=\"14\" y=\"{y}\" font-size=\"{pt}\" font-weight=\"600\" fill=\"{INK}\">{l}</text>",
             l = esc(line),
         );
     }
+    y = y.max(47.0) + 9.0;
+    for line in wrap(c.message.unwrap_or(""), 40, 3) {
+        let _ = write!(
+            s,
+            "<text x=\"14\" y=\"{y}\" font-size=\"4.4\" font-style=\"italic\" fill=\"{INK}\">{l}</text>",
+            l = esc(&line),
+        );
+        y += 5.6;
+    }
     let _ = write!(
         s,
-        "<rect x=\"30.5\" y=\"88\" width=\"44\" height=\"44\" rx=\"3\" fill=\"#fff\"/>{qr}\
-         <text x=\"52.5\" y=\"138\" text-anchor=\"middle\" font-size=\"3.8\" fill=\"{fg}\">Skann koden for å åpne gaven</text>\
-         <text x=\"52.5\" y=\"144.2\" text-anchor=\"middle\" font-size=\"4.4\" font-style=\"italic\" fill=\"{fg}\">fra {from}</text></svg>",
-        qr = qr_path(c.url, 34.5, 92.0, 36.0),
-        fg = o.fg,
+        "<rect x=\"30.5\" y=\"80\" width=\"44\" height=\"44\" rx=\"2\" fill=\"#fff\" stroke=\"{INK}\" stroke-opacity=\".28\" stroke-width=\".3\"/>{qr}\
+         <text x=\"52.5\" y=\"130.5\" text-anchor=\"middle\" font-size=\"3.8\" font-weight=\"600\" fill=\"{INK}\">Skann koden for å åpne gaven</text>\
+         <text x=\"52.5\" y=\"136.5\" text-anchor=\"middle\" font-size=\"4.4\" font-style=\"italic\" fill=\"{MUTED}\">fra {from}</text></svg>",
+        qr = qr_path(c.url, 34.5, 84.0, 36.0),
         from = esc(c.from),
     );
     s
