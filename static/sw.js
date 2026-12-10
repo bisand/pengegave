@@ -5,6 +5,7 @@
 // v2: CSP with connect-src (v1 ran without it, so every fetch failed).
 // v3: notification text and offline page in the desk style.
 // v4: the offline page as an envelope.
+// v5: the new icon in notifications.
 self.addEventListener("install", () => self.skipWaiting());
 self.addEventListener("activate", (e) => e.waitUntil(self.clients.claim()));
 
@@ -50,7 +51,7 @@ self.addEventListener("push", (e) => {
         : `Trykk for å sende ${kr(g.my_amount_nok)}.`;
     } catch (_) { /* offline or signed out: the generic text will do */ }
     await self.registration.showNotification(title, {
-      body, tag: giftId, icon: "/ikon-512.png?v=3", badge: "/ikon-512.png?v=3", data: { giftId },
+      body, tag: giftId, icon: "/ikon-512.png?v=4", badge: "/ikon-512.png?v=4", data: { giftId },
     });
   })());
 });

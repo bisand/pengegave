@@ -77,11 +77,13 @@ must exist in App Store Connect first. Store answers: `docs/APP_STORE.md`.
 
 ## Icon
 
-`icons/app-icon.svg` is a banknote squeezed by a ribbon in the emerald theme's colours, square (iOS rounds the corners). After
+`icons/app-icon.svg` is a banknote squeezed by a gold ribbon on the app's deep green (`#0f5c45`), square (iOS rounds the
+corners). The web icons are the same drawing: `static/ikon.svg` with rounded corners, `ikon-512.png` from it and
+`ikon-180.png` from the square one (`sips -s format png -z 512 512 in.svg --out out.png`); bump `?v=` where they are linked. After
 changing it, regenerate and strip the alpha channel App Store Connect rejects:
 
 ```sh
-cargo tauri icon icons/app-icon.svg --ios-color "#333c4d" && rm -rf icons/android
+cargo tauri icon icons/app-icon.svg --ios-color "#0f5c45" && rm -rf icons/android
 for f in gen/apple/Assets.xcassets/AppIcon.appiconset/*.png; do
   sips -s format jpeg -s formatOptions 100 "$f" --out /tmp/i.jpg && sips -s format png /tmp/i.jpg --out "$f"
 done

@@ -158,8 +158,8 @@ const ICON_180: &[u8] = include_bytes!("../static/ikon-180.png");
 const ICON_512: &[u8] = include_bytes!("../static/ikon-512.png");
 const MANIFEST: &[u8] =
     br##"{"name":"Pengegave","short_name":"Pengegave","start_url":"/app","scope":"/",
-"display":"standalone","background_color":"#e8e8e8","theme_color":"#e8e8e8","lang":"nb",
-"icons":[{"src":"/ikon.svg?v=3","sizes":"any","type":"image/svg+xml","purpose":"any"},\n{"src":"/ikon-512.png?v=3","sizes":"512x512","type":"image/png","purpose":"any maskable"}]}"##;
+"display":"standalone","background_color":"#f3efe6","theme_color":"#f3efe6","lang":"nb",
+"icons":[{"src":"/ikon.svg?v=4","sizes":"any","type":"image/svg+xml","purpose":"any"},\n{"src":"/ikon-512.png?v=4","sizes":"512x512","type":"image/png","purpose":"any maskable"}]}"##;
 
 async fn asset(kind: &'static str, cache: &'static str, body: &'static [u8]) -> Response {
     let cache = if cache == "no-cache" {
