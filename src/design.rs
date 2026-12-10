@@ -184,9 +184,9 @@ pub fn paper(key: &str) -> Option<&'static Paper> {
 
 /// Print sizes. All are ISO A, so one layout scales to each.
 pub const SIZES: &[(&str, &str, u32, u32)] = &[
-    ("a6", "A6, postkort (10,5 × 14,8 cm)", 105, 148),
-    ("a5", "A5 (14,8 × 21 cm)", 148, 210),
-    ("a4", "A4, helt ark (21 × 29,7 cm)", 210, 297),
+    ("a6", "A6 postkort", 105, 148),
+    ("a5", "A5", 148, 210),
+    ("a4", "A4 helt ark", 210, 297),
 ];
 
 pub fn size(key: &str) -> &'static (&'static str, &'static str, u32, u32) {

@@ -585,6 +585,12 @@ details.stille summary{color:var(--dempet)}
 .bunke{position:relative;height:150px;margin:8px 0 4px}
 .bunke .konv{position:absolute;left:12%;top:36px;width:66%;height:90px;transform:rotate(-6deg);margin:0}
 .bunke .konv+.konv{left:22%;top:20px;transform:rotate(4deg)}
+.bunke.en{height:110px}
+.bunke.en .konv{left:18%;top:10px;transform:rotate(-3deg)}
+.kode{font:600 1.7rem/1.2 ui-monospace,SFMono-Regular,Menlo,monospace;letter-spacing:.12em;text-align:center;text-transform:uppercase}
+.piller{display:flex;gap:8px;margin:18px 0 14px;overflow-x:auto}
+.piller a{display:inline-flex;align-items:center;min-height:44px;padding:0 16px;border-radius:999px;background:var(--lapp);color:var(--blekk);text-decoration:none;font-weight:600;white-space:nowrap}
+.piller a[aria-current]{box-shadow:inset 0 0 0 2px var(--blekk)}
 
 /* the timeline: where the gift is */
 .tidslinje{list-style:none;margin:22px 0 6px;padding:0}

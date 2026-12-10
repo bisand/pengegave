@@ -1178,40 +1178,55 @@ async fn card_page(
     let to = esc(&g.recipient_label);
     let gid = esc(&g.id);
     let sizes: Vec<(&str, &str)> = design::SIZES.iter().map(|z| (z.0, z.1)).collect();
+    // Sizes are links: the preview reloads at once. Design changes are rarer and fold away.
+    let size_links: String = sizes
+        .iter()
+        .map(|(key, label)| {
+            let current = if *key == size.0 {
+                " aria-current=\"page\""
+            } else {
+                ""
+            };
+            format!("<a href=\"/app/gave/{gid}/kort?storrelse={key}\"{current}>{label}</a>")
+        })
+        .collect();
     let design_form = if g.status == "created" {
         format!(
-            "<form class=\"skjema\" method=\"post\" action=\"/app/gave/{gid}/kort\">\
+            "<details><summary>Endre anledning og gavepapir</summary>\
+             <form class=\"skjema\" method=\"post\" action=\"/app/gave/{gid}/kort\">\
+             <input type=\"hidden\" name=\"storrelse\" value=\"{z}\">\
              <fieldset><legend>Anledning</legend><div class=\"valg\">{themes}</div></fieldset>\
-             <fieldset><legend>Gavepapir</legend><div class=\"valg\">{papers}</div></fieldset>\
-             <fieldset><legend>Størrelse</legend><div class=\"valg\">{sizes}</div></fieldset>\
-             <button class=\"knapp sekundar\">Vis kortet med disse valgene</button></form>\
-             <p class=\"dempet\">Anledning og gavepapir gjelder også når {to} åpner gaven.</p>",
+             <fieldset><legend>Gavepapir</legend><div class=\"valg prover\">{papers}</div></fieldset>\
+             <p class=\"hint\">Gjelder også når {to} åpner gaven.</p>\
+             <button class=\"knapp sekundar\">Vis kortet med disse valgene</button></form></details>",
             themes = choices("theme", &occasions(), &g.theme, ""),
             papers = choices("wrapping", &papers(), &g.wrapping, "papir-"),
-            sizes = choices("storrelse", &sizes, size.0, ""),
-        )
-    } else {
-        "<p class=\"dempet\">Gaven er åpnet, så designet ligger fast.</p>".to_string()
-    };
-    let mail = if dev.signed_in {
-        format!(
-            "<form class=\"skjema\" method=\"post\" action=\"/app/gave/{gid}/kort/send\">\
-             <input type=\"hidden\" name=\"storrelse\" value=\"{z}\">\
-             <label>E-postadressen du logget inn med<input type=\"email\" name=\"email\" required \
-             autocomplete=\"email\"></label>\
-             <button class=\"knapp sekundar\">Send PDF-en til meg</button></form>",
             z = size.0,
         )
     } else {
-        "<p class=\"dempet\"><a href=\"/app/logg-inn\">Logg inn</a> for å få kortet på e-post.</p>"
+        "<p class=\"hint\">Gaven er åpnet, så designet ligger fast.</p>".to_string()
+    };
+    let mail = if dev.signed_in {
+        format!(
+            "<details><summary>Send PDF-en på e-post</summary>\
+             <form class=\"skjema\" method=\"post\" action=\"/app/gave/{gid}/kort/send\">\
+             <input type=\"hidden\" name=\"storrelse\" value=\"{z}\">\
+             <label>E-postadressen du logget inn med<input type=\"email\" name=\"email\" required \
+             autocomplete=\"email\"></label>\
+             <button class=\"knapp sekundar\">Send PDF-en til meg</button></form></details>",
+            z = size.0,
+        )
+    } else {
+        "<p class=\"hint\"><a href=\"/app/logg-inn\">Logg inn</a> for å få kortet på e-post.</p>"
             .to_string()
     };
     let main = format!(
         "<h1>Gavekort til {to}</h1>{notice}\
          <div class=\"kort-forhand\">{svg}</div>\
+         <nav class=\"piller\" aria-label=\"Størrelse\">{size_links}</nav>\
          <a class=\"knapp\" href=\"/app/gave/{gid}/kort.pdf?storrelse={z}\">Last ned PDF ({z_up})</a>\
-         <p class=\"dempet\">Åpne PDF-en for å skrive den ut eller dele den.</p>\
-         <h2>Send på e-post</h2>{mail}<h2>Velg design</h2>{design_form}",
+         <p class=\"hint midt\">Åpne PDF-en for å skrive den ut eller dele den.</p>\
+         {mail}{design_form}",
         svg = card_svg(&g, &url, size.0),
         z = size.0,
         z_up = size.0.to_uppercase(),
@@ -1382,9 +1397,9 @@ struct LoginForm {
     code: String,
 }
 
-const LOGIN_INTRO: &str = "<h1>Logg inn</h1><p>Skriv e-postadressen din, så sender vi deg en kode. \
-    Da ser du gavene dine på alle enhetene dine, og gaver du har laget her blir med.</p>\
-    <p class=\"hint\">Vi lagrer ikke adressen, bare et fingeravtrykk av den som kjenner deg igjen.</p>";
+/// A sealed envelope: the code is on its way.
+const LOGIN_ENVELOPE: &str = "<div class=\"bunke en\" aria-hidden=\"true\"><span class=\"konv papir-gull\">\
+    <span class=\"strimmel\"></span><span class=\"stempel\"></span></span></div>";
 
 async fn login_form() -> Response {
     page("Logg inn", &email_form("", ""))
@@ -1392,21 +1407,26 @@ async fn login_form() -> Response {
 
 fn email_form(email: &str, error: &str) -> String {
     format!(
-        "{LOGIN_INTRO}{error}<form class=\"skjema\" method=\"post\" action=\"/app/logg-inn\">\
+        "{LOGIN_ENVELOPE}<h1 class=\"hode\">Logg inn</h1>\
+         <p>Skriv e-postadressen din, så sender vi deg en kode. Da ser du gavene dine på alle \
+         enhetene dine, og gaver du har laget her blir med.</p>{error}\
+         <form class=\"skjema\" method=\"post\" action=\"/app/logg-inn\">\
          <label>E-post<input name=\"email\" type=\"email\" autocomplete=\"email\" required \
-         maxlength=\"254\" value=\"{}\"></label><button class=\"knapp\">Send kode</button></form>",
+         maxlength=\"254\" placeholder=\"navn@example.no\" value=\"{}\"></label><button class=\"knapp\">Send kode</button></form>\
+         <p class=\"hint\">Vi lagrer ikke adressen, bare et fingeravtrykk av den som kjenner deg igjen.</p>",
         esc(email)
     )
 }
 
 fn code_form(error: &str) -> String {
     format!(
-        "<h1>Skriv inn koden</h1><p>Vi har sendt deg en kode på åtte tegn, som ABCD-1234. Den gjelder i 15 minutter.</p>{error}\
+        "{LOGIN_ENVELOPE}<h1 class=\"hode\">Skriv inn koden</h1>\
+         <p>Vi har sendt deg en kode på åtte tegn, som ABCD-1234. Den gjelder i 15 minutter.</p>{error}\
          <form class=\"skjema\" method=\"post\" action=\"/app/logg-inn/kode\">\
-         <label>Kode<input name=\"code\" autocomplete=\"one-time-code\" autocapitalize=\"characters\" \
-         autocorrect=\"off\" spellcheck=\"false\" maxlength=\"12\" required></label>\
+         <label>Kode<input class=\"kode\" name=\"code\" autocomplete=\"one-time-code\" autocapitalize=\"characters\" \
+         autocorrect=\"off\" spellcheck=\"false\" maxlength=\"12\" placeholder=\"ABCD-1234\" required></label>\
          <button class=\"knapp\">Logg inn</button></form>\
-         <p class=\"hint\"><a href=\"/app/logg-inn\">Fikk du ingen e-post? Prøv igjen.</a></p>"
+         <p class=\"hint midt\"><a href=\"/app/logg-inn\">Fikk du ingen e-post? Prøv igjen.</a></p>"
     )
 }
 
