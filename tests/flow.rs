@@ -1544,6 +1544,36 @@ async fn ios_app_token_from_cookie_gets_the_push(db: PgPool) {
 }
 
 #[sqlx::test]
+async fn event_streams_end_at_shutdown(db: PgPool) {
+    let state = AppState::new(db, Arc::new(Recorder::default()), "https://pengegave.eu");
+    let shutdown = state.shutdown.clone();
+    let app = app(state);
+    let bearer = device(&app, "mor").await;
+    let (_, gift) = call(
+        &app,
+        "POST",
+        "/api/gifts",
+        Some(&bearer),
+        Some(
+            json!({"recipient_label": "Mormor", "from_label": "Ola", "amount_nok": 500,
+            "message": "", "theme": "jul", "wrapping": "gull"}),
+        ),
+    )
+    .await;
+    let uri = format!("/api/g/{}/events", gift["token"].as_str().unwrap());
+    let req = Request::builder().uri(uri).body(Body::empty()).unwrap();
+    let res = app.clone().oneshot(req).await.unwrap();
+    assert_eq!(res.status(), StatusCode::OK);
+    shutdown.send(true).unwrap();
+    let body = tokio::time::timeout(std::time::Duration::from_secs(5), res.into_body().collect())
+        .await
+        .expect("the stream ends")
+        .unwrap()
+        .to_bytes();
+    assert!(String::from_utf8_lossy(&body).contains("event: status"));
+}
+
+#[sqlx::test]
 async fn failed_pages_are_pages(db: PgPool) {
     let (app, _) = setup(db);
     let (st, body) = page(&app, "/app/finnes-ikke", None).await;
