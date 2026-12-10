@@ -312,7 +312,9 @@ fn shell(title: &str, back: &str, back_text: &str, main: &str, extra: &str) -> R
         format!("<a class=\"tilbake\" href=\"{back}\">{back_text}</a>")
     };
     // The native app opens the camera on this link; browsers get instructions.
-    let scan = "<a class=\"skann\" href=\"/app/skann\">Skann QR-kode</a>";
+    let scan = "<a class=\"skann\" href=\"/app/skann\" aria-label=\"Skann QR-kode\" title=\"Skann QR-kode\">\
+                <svg viewBox=\"0 0 24 24\" width=\"28\" height=\"28\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" aria-hidden=\"true\">\
+                <path d=\"M4 8V5a1 1 0 0 1 1-1h3M16 4h3a1 1 0 0 1 1 1v3M20 16v3a1 1 0 0 1-1 1h-3M8 20H5a1 1 0 0 1-1-1v-3M4 12h16\"/></svg></a>";
     let main = format!("<header class=\"topp\">{bar}{scan}</header>{main}");
     html_with_csp(
         StatusCode::OK,
@@ -463,11 +465,12 @@ async fn home(
     let (sent, unopened): (Vec<&GiftView>, Vec<&GiftView>) = rest
         .into_iter()
         .partition(|g| g.my_sent_at.is_some() || g.status == "sent");
-    let headline = match (waiting_now.len(), unopened.len()) {
-        (1, _) => "Én gave<br>venter på deg".to_string(),
-        (n, _) if n > 1 => format!("{n} gaver<br>venter på deg"),
-        (0, 0) => "Alt er sendt.<br>Godt jobbet.".to_string(),
-        _ => "Ingen gaver<br>venter på deg".to_string(),
+    // Names the recipient: "venter på deg" would read as a gift *to* the giver.
+    let headline = match (waiting_now.as_slice(), unopened.len()) {
+        ([g], _) => format!("{} har<br>åpnet gaven", esc(&g.recipient_label)),
+        ([_, ..], _) => format!("{} gaver<br>er åpnet", waiting_now.len()),
+        ([], 0) => "Alt er sendt.<br>Godt jobbet.".to_string(),
+        ([], _) => "Ingen gaver<br>er åpnet ennå".to_string(),
     };
     let heroes: String = waiting_now.iter().map(|g| hero(g)).collect();
     let section = |title: &str, list: &[&GiftView]| {

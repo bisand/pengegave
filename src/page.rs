@@ -521,7 +521,7 @@ body:not(.app) .hint{color:inherit}
 
 .topp{display:flex;align-items:center;min-height:52px;margin:0 -4px 8px}
 .merke{font-weight:600;font-size:1.35rem}
-.skann{margin-left:auto;display:inline-flex;align-items:center;min-height:48px;padding:0 4px;font-weight:600;text-decoration:none}
+.skann{margin-left:auto;display:inline-flex;align-items:center;justify-content:center;width:48px;min-height:48px;text-decoration:none}
 
 .tilbake{display:inline-flex;align-items:center;gap:6px;min-height:48px;padding:0 4px;font-weight:600;text-decoration:none;color:inherit}
 .tilbake::before{content:"";width:10px;height:10px;border:solid currentColor;border-width:0 0 2.5px 2.5px;transform:rotate(45deg);margin-right:2px}
