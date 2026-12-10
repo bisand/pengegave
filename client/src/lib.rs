@@ -137,6 +137,10 @@ fn code_format(typed: &str) -> String {
         }
         out.push(c.to_ascii_uppercase());
     }
+    // Someone who types the hyphen themselves gets to keep it.
+    if out.len() == 4 && typed.trim_end().ends_with('-') {
+        out.push('-');
+    }
     out
 }
 
@@ -340,6 +344,9 @@ mod tests {
         assert_eq!(code_format("abcd"), "ABCD");
         assert_eq!(code_format("abcd1"), "ABCD-1");
         assert_eq!(code_format("ab cd-12 34x"), "ABCD-1234");
+        assert_eq!(code_format("abcd-"), "ABCD-");
+        assert_eq!(code_format("abcd-1"), "ABCD-1");
+        assert_eq!(code_format("ab-"), "AB");
         // Deleting back over the hyphen does not put it straight back.
         assert_eq!(code_format("ABCD"), "ABCD");
     }
