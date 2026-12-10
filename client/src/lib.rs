@@ -1,10 +1,12 @@
 //! The giver app's only client code. Everything else is server-rendered HTML.
 //!
-//! Wires `#kopier` (copies the amount for pasting in Vipps), registers `/sw.js` and wires the `#push` button: ask for permission inside the
+//! Wires `#vipps` (copies the amount in the tap, then the link opens Vipps), plays the opening
+//! of a waiting gift once with haptics (`haptics`), registers `/sw.js` and wires the `#push` button: ask for permission inside the
 //! tap (Safari requires a user gesture), subscribe with the server's VAPID key and
 //! hand the subscription to `PUT /api/devices/me/push` (the device cookie authenticates).
 //! `net` gives feedback on slow and lost connections, on the giver app and the gift page.
 
+mod haptics;
 mod net;
 
 use js_sys::{JSON, Reflect, Uint8Array};
@@ -23,7 +25,10 @@ pub fn start() {
 
 /// Everything tied to the page's own elements; runs again after `net` swaps the page.
 fn wire_page() {
-    copy_button();
+    vipps_button();
+    preview();
+    code_field();
+    haptics::opening();
     push();
 }
 
@@ -95,34 +100,165 @@ fn push() {
     on_tap.forget();
 }
 
-/// The copy step stays hidden without this code, so nobody sees a button that does nothing.
-fn copy_button() {
-    let Some(button) = element("kopier") else {
+/// The amount goes on the clipboard inside the tap; the link itself opens Vipps.
+/// Without this code the hint tells the giver to type it.
+fn vipps_button() {
+    let Some(button) = element("vipps") else {
         return;
     };
     let Some(amount) = button.get_attribute("data-belop") else {
         return;
     };
-    if let Some(step) = button.parent_element() {
-        let _ = step.remove_attribute("hidden");
-    }
-    let target = button.clone();
+    hint("Beløpet kopieres når du trykker.");
     let on_tap = Closure::<dyn FnMut()>::new(move || {
         let Some(window) = web_sys::window() else {
             return;
         };
+        haptics::buzz(haptics::Kind::Light);
         let copied = JsFuture::from(window.navigator().clipboard().write_text(&amount));
-        let target = target.clone();
         spawn_local(async move {
-            let text = match copied.await {
-                Ok(_) => "Kopiert ✓",
+            hint(match copied.await {
+                Ok(_) => "Beløpet er kopiert. Lim det inn i Vipps.",
                 Err(_) => "Fikk ikke kopiert. Skriv beløpet inn selv.",
-            };
-            target.set_text_content(Some(text));
+            });
         });
     });
     let _ = button.add_event_listener_with_callback("click", on_tap.as_ref().unchecked_ref());
     on_tap.forget();
+}
+
+/// "abcd1234" -> "ABCD-1234": the form the mail shows. The server ignores case and dashes
+/// anyway; this only makes what is typed look like what was sent.
+fn code_format(typed: &str) -> String {
+    let mut out = String::new();
+    for c in typed.chars().filter(char::is_ascii_alphanumeric).take(8) {
+        if out.len() == 4 {
+            out.push('-');
+        }
+        out.push(c.to_ascii_uppercase());
+    }
+    // Someone who types the hyphen themselves gets to keep it.
+    if out.len() == 4 && typed.trim_end().ends_with('-') {
+        out.push('-');
+    }
+    out
+}
+
+/// The login code gets its hyphen as it is typed or pasted.
+fn code_field() {
+    let Some(input) = web_sys::window()
+        .and_then(|w| w.document())
+        .and_then(|d| d.query_selector("input.kode").ok().flatten())
+    else {
+        return;
+    };
+    let field = input.clone();
+    let tidy = Closure::<dyn FnMut()>::new(move || {
+        let get = |key: &str| Reflect::get(&field, &key.into()).ok();
+        let Some(value) = get("value").and_then(|v| v.as_string()) else {
+            return;
+        };
+        // Only while typing at the end: rewriting mid-edit would throw the caret to the end.
+        let at_end = get("selectionStart").and_then(|v| v.as_f64())
+            == Some(value.encode_utf16().count() as f64);
+        let tidy = code_format(&value);
+        if at_end && tidy != value {
+            let _ = Reflect::set(&field, &"value".into(), &tidy.into());
+        }
+    });
+    let _ = input.add_event_listener_with_callback("input", tidy.as_ref().unchecked_ref());
+    tidy.forget();
+}
+
+/// The new-gift form's envelope follows what is typed: name, sender, amount, occasion, paper.
+fn preview() {
+    let Some(form) = web_sys::window()
+        .and_then(|w| w.document())
+        .and_then(|d| d.query_selector("form.ny").ok().flatten())
+    else {
+        return;
+    };
+    let redraw = Closure::<dyn FnMut()>::new(move || {
+        let field = |name: &str| -> String {
+            form.query_selector(&format!("[name={name}]"))
+                .ok()
+                .flatten()
+                .and_then(|e| Reflect::get(&e, &"value".into()).ok())
+                .and_then(|v| v.as_string())
+                .unwrap_or_default()
+        };
+        let checked = |name: &str| {
+            form.query_selector(&format!("[name={name}]:checked"))
+                .ok()
+                .flatten()
+        };
+        let set = |sel: &str, text: &str| {
+            if let Some(el) = form.query_selector(sel).ok().flatten() {
+                el.set_text_content(Some(text));
+            }
+        };
+        let or = |v: String, d: &str| {
+            if v.trim().is_empty() {
+                d.to_string()
+            } else {
+                v
+            }
+        };
+        set(".navn", &or(field("recipient_label"), "Mormor"));
+        set(".avsender", &or(field("from_label"), "Ola og Kari"));
+        let amount = field("amount_nok")
+            .trim()
+            .parse::<i64>()
+            .map(kroner)
+            .unwrap_or_else(|_| "500\u{a0}kr".into());
+        set(".sum", &amount);
+        if let Some(name) = checked("theme")
+            .and_then(|r| r.parent_element())
+            .and_then(|l| l.text_content())
+        {
+            set(".anledning", name.trim());
+        }
+        if let (Some(wrap), Some(env)) = (
+            checked("wrapping").and_then(|r| r.get_attribute("value")),
+            form.query_selector(".forhand").ok().flatten(),
+        ) {
+            let list = env.class_list();
+            for i in (0..list.length()).rev() {
+                if let Some(c) = list.item(i).filter(|c| c.starts_with("papir-")) {
+                    let _ = list.remove_1(&c);
+                }
+            }
+            let _ = list.add_1(&format!("papir-{wrap}"));
+        }
+    });
+    let Some(form) = element_by_selector("form.ny") else {
+        return;
+    };
+    let _ = form.add_event_listener_with_callback("input", redraw.as_ref().unchecked_ref());
+    redraw.forget();
+}
+
+/// "12\u{202f}500\u{a0}kr", as the server formats it.
+fn kroner(n: i64) -> String {
+    let digits = n.abs().to_string();
+    let mut out = String::new();
+    for (i, c) in digits.chars().enumerate() {
+        if i > 0 && (digits.len() - i).is_multiple_of(3) {
+            out.push('\u{202f}');
+        }
+        out.push(c);
+    }
+    format!("{out}\u{a0}kr")
+}
+
+fn element_by_selector(sel: &str) -> Option<web_sys::Element> {
+    web_sys::window()?.document()?.query_selector(sel).ok()?
+}
+
+fn hint(text: &str) {
+    if let Some(el) = element("vipps-hint") {
+        el.set_text_content(Some(text));
+    }
 }
 
 fn report(result: Result<(), JsValue>) {
@@ -189,12 +325,29 @@ fn base64url(s: &str) -> Result<Vec<u8>, JsValue> {
     Ok(bin.chars().map(|c| c as u8).collect())
 }
 
-fn element(id: &str) -> Option<web_sys::Element> {
+pub(crate) fn element(id: &str) -> Option<web_sys::Element> {
     web_sys::window()?.document()?.get_element_by_id(id)
 }
 
 fn status(text: &str) {
     if let Some(el) = element("push-status") {
         el.set_text_content(Some(text));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::code_format;
+
+    #[test]
+    fn code_gets_its_hyphen() {
+        assert_eq!(code_format("abcd"), "ABCD");
+        assert_eq!(code_format("abcd1"), "ABCD-1");
+        assert_eq!(code_format("ab cd-12 34x"), "ABCD-1234");
+        assert_eq!(code_format("abcd-"), "ABCD-");
+        assert_eq!(code_format("abcd-1"), "ABCD-1");
+        assert_eq!(code_format("ab-"), "AB");
+        // Deleting back over the hyphen does not put it straight back.
+        assert_eq!(code_format("ABCD"), "ABCD");
     }
 }

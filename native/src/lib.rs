@@ -13,6 +13,8 @@ const BASE: &str = "https://pengegave.eu";
 const SCAN_PATH: &str = "/app/skann";
 /// Where the web client sends "Slå på varsler" in the app; we ask iOS instead.
 const PUSH_PATH: &str = "/app/varsler";
+/// `?m=lett|medium|suksess` from the web client: UIKit haptics, the page stays.
+const HAPTIC_PATH: &str = "/app/haptikk";
 
 /// True while the camera is up.
 static SCANNING: AtomicBool = AtomicBool::new(false);
@@ -25,6 +27,8 @@ enum Route {
     Scan,
     /// "Slå på varsler": we ask iOS for notifications.
     Push,
+    /// Force feedback for the opening animation.
+    Haptic,
     /// Pages bundled in `dist/`.
     Local,
     /// Vipps and the rest of the web: handed to the system.
@@ -39,6 +43,7 @@ fn route(url: &Url) -> Route {
         _ if url.origin() != base.origin() => Route::External,
         _ if url.path() == SCAN_PATH && url.query().is_none() => Route::Scan,
         _ if url.path() == PUSH_PATH => Route::Push,
+        _ if url.path() == HAPTIC_PATH => Route::Haptic,
         _ => Route::App,
     }
 }
@@ -85,6 +90,11 @@ fn on_navigation(app: &AppHandle, url: &Url) -> bool {
         Route::Push => {
             #[cfg(target_os = "ios")]
             push::ask(app);
+            false
+        }
+        Route::Haptic => {
+            #[cfg(target_os = "ios")]
+            haptic::play(url.query().unwrap_or(""));
             false
         }
         Route::External => {
@@ -169,6 +179,31 @@ fn stop_scan(app: &AppHandle) {
                 .0
                 .run_mobile_plugin::<serde_json::Value>("cancel", ());
         });
+    }
+}
+
+/// UIKit feedback generators, on the main thread (navigation callbacks run there).
+#[cfg(target_os = "ios")]
+mod haptic {
+    use objc2::{class, msg_send, rc::Retained, runtime::AnyObject};
+
+    pub fn play(query: &str) {
+        // UIImpactFeedbackStyle: 0 light, 1 medium; UINotificationFeedbackType: 0 success.
+        let impact = |style: i64| unsafe {
+            let g: Retained<AnyObject> =
+                msg_send![msg_send![class!(UIImpactFeedbackGenerator), alloc], initWithStyle: style];
+            let _: () = msg_send![&g, impactOccurred];
+        };
+        match query {
+            "m=lett" => impact(0),
+            "m=medium" => impact(1),
+            "m=suksess" => unsafe {
+                let g: Retained<AnyObject> =
+                    msg_send![msg_send![class!(UINotificationFeedbackGenerator), alloc], init];
+                let _: () = msg_send![&g, notificationOccurred: 0i64];
+            },
+            _ => {}
+        }
     }
 }
 
@@ -580,6 +615,7 @@ mod tests {
         assert_eq!(r("https://pengegave.eu/app/skann"), Route::Scan);
         assert_eq!(r("https://pengegave.eu/app/skann?feil=1"), Route::App);
         assert_eq!(r("https://pengegave.eu/app/varsler"), Route::Push);
+        assert_eq!(r("https://pengegave.eu/app/haptikk?m=lett"), Route::Haptic);
         assert_eq!(r("tauri://localhost/skann.html"), Route::Local);
         assert_eq!(r("vipps://"), Route::External);
         assert_eq!(r("https://pengegave.eu.evil.com/g/abc"), Route::External);

@@ -129,11 +129,10 @@ Varselet inneholder bare `gift_id`. Service workeren åpner `/app/gift/{id}`, og
 
 Vipps har ingen offentlig lenke som åpner «send penger» med mottaker eller beløp ferdig utfylt. Utviklerdokumentasjonen beskriver bare lenker for bedriftsbetaling, og fraråder å bygge `vipps://`-lenker selv. `vipps://send?phone=…&amount=…`, som tredjepartssider nevner, ble testet på iPhone 8. desember 2026: Vipps avviste den som en ukjent QR-kode. Siden lagrer heller ikke telefonnumre.
 
-Giverens side har derfor tre knapper:
-
-1. «Kopier beløpet (500 kr)» legger tallet på utklippstavlen (WASM-klienten; knappen er skjult uten den).
-2. «Åpne Vipps og send til Mormor» åpner appen med `vipps://`. Det er udokumentert, men virker på iPhone. Giveren velger mottakeren og limer inn beløpet.
-3. «Jeg har sendt pengene» markerer andelen som sendt.
+Giverens side har derfor én knapp, «Send 500 kr i Vipps», som åpner appen med `vipps://`
+(udokumentert, men virker på iPhone). WASM-klienten legger tallet på utklippstavlen i selve
+trykket; uten den sier hinten at giveren skriver beløpet selv. Giveren velger mottakeren og
+limer inn beløpet, og kommer tilbake og trykker «Pengene er sendt».
 
 ## Åpne spørsmål
 

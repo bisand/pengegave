@@ -43,11 +43,11 @@ async fn look_scope(req: axum::extract::Request, next: axum::middleware::Next) -
         .filter_map(|v| v.to_str().ok())
         .flat_map(|v| v.split(';'))
         .find_map(|c| c.trim().strip_prefix(LOOK_COOKIE)?.strip_prefix('='))
-        // "lys" and "mork" are cookies from before there were themes.
+        // "lys" and "mork" are cookies from before there were themes; "dim" was the dark default.
         .and_then(|v| {
             design::theme(match v {
                 "lys" => design::LIGHT,
-                "mork" => design::DARK,
+                "mork" | "dim" => design::DARK,
                 v => v,
             })
         })
@@ -130,7 +130,7 @@ pub fn router(limit: &crate::Limit, login: &crate::Limit) -> Router<AppState> {
                 .route("/app/gave/{id}/kort.pdf", get(card_pdf))
                 .route("/app/gave/{id}/kort/send", axum::routing::post(card_mail))
                 .route("/app/logg-inn", get(login_form))
-                .route("/app/logg-inn/kode", axum::routing::post(login_code))
+                .route("/app/logg-inn/kode", get(login_code_form).post(login_code))
                 .route("/app/join/{jt}", get(join_form).post(join))
                 .route_layer(limit.clone()),
         )
@@ -190,11 +190,25 @@ fn info_page(title: &str, body: &str) -> Response {
     let body = body
         .replace("{OPERATOR}", OPERATOR)
         .replace("{SUPPORT}", SUPPORT);
-    page(title, &format!("<article class=\"tekst\">{body}</article>"))
+    let others: String = [
+        ("/om", "Slik virker det"),
+        ("/hjelp", "Hjelp"),
+        ("/personvern", "Personvern"),
+    ]
+    .iter()
+    .filter(|(_, t)| *t != title)
+    .map(|(href, t)| format!("<a href=\"{href}\">{t}</a>"))
+    .collect();
+    page(
+        title,
+        &format!("<article class=\"tekst\">{body}</article><nav class=\"bunn\">{others}</nav>"),
+    )
 }
 
-const ABOUT: &str = "<h1>Slik virker det</h1>\
-<p>Pengegave gjør pengegaver til noe du kan pakke inn og gi bort.</p>\
+const ABOUT: &str = "<div class=\"bunke\" aria-hidden=\"true\"><span class=\"konv papir-kraft\"><span class=\"strimmel\"></span></span>\
+<span class=\"konv papir-klassisk\"><span class=\"strimmel\"></span><span class=\"stempel\"></span></span></div>\
+<h1 class=\"hode\">Slik virker det</h1>\
+<p class=\"ingress\">Pengegave gjør pengegaver til noe du kan pakke inn og gi bort.</p>\
 <ol class=\"steg\">\
 <li><strong>Lag gaven.</strong> Skriv hvem den er til, hvor mye du vil gi og en hilsen. \
 Du får en QR-kode på et gavekort du kan skrive ut eller sende til deg selv.</li>\
@@ -209,7 +223,7 @@ gaven er åpnet, og ingen ser hva de andre ga.</p>\
 <p>Pengegave flytter aldri penger og ser aldri kontoen din. Kontoen din har ikke telefonnummer \
 eller e-postadresse. Pengegave er ikke laget av eller knyttet til Vipps.</p>";
 
-const PRIVACY: &str = "<h1>Personvern</h1>\
+const PRIVACY: &str = "<h1 class=\"hode\">Personvern</h1>\
 <p>{OPERATOR} er ansvarlig for opplysningene i Pengegave. Spørsmål om personvern sender du til \
 <a href=\"mailto:{SUPPORT}\">{SUPPORT}</a>.</p>\
 <h2>Det vi lagrer</h2><ul>\
@@ -243,7 +257,7 @@ og vi flytter aldri penger.</p>\
 bokstav b). Du kan be om innsyn, retting og sletting. Du sletter kontoen og alle gavene dine selv under \
 Innstillinger. Du kan også klage til Datatilsynet.</p>";
 
-const HELP: &str = "<h1>Hjelp</h1>\
+const HELP: &str = "<h1 class=\"hode\">Hjelp</h1>\
 <h2>Mottakeren får ikke åpnet gaven</h2>\
 <p>Be mottakeren skanne QR-koden med kameraet på telefonen. En gave med dato kan ikke åpnes før \
 den dagen. En avbrutt gave kan ikke åpnes.</p>\
@@ -252,8 +266,11 @@ den dagen. En avbrutt gave kan ikke åpnes.</p>\
 eller når nettsiden er lagt til på Hjem-skjermen. Har du sagt nei før, sender knappen i appen deg til \
 Innstillinger, der du kan slå varsler på.</p>\
 <h2>Hvordan sender jeg pengene?</h2>\
-<p>Når gaven er åpnet, viser gaven en knapp som kopierer beløpet og en som åpner Vipps. Velg mottakeren \
-i Vipps, lim inn beløpet og send. Trykk så «Jeg har sendt pengene».</p>\
+<p>Når gaven er åpnet, viser den én knapp: «Send … i Vipps». Den kopierer beløpet og åpner Vipps. Velg \
+mottakeren der, lim inn beløpet og send. Kom tilbake og trykk «Pengene er sendt».</p>\
+<h2>Kortet skrives ut i feil størrelse</h2>\
+<p>Velg «Faktisk størrelse» eller 100 % i utskriftsdialogen, ikke «Tilpass siden». Et A6-kort er \
+10,5 × 14,8 cm, altså en fjerdedel av et A4-ark.</p>\
 <h2>Kan jeg angre?</h2>\
 <p>Du kan avbryte en gave til pengene er sendt. Avbrutte gaver kan slettes.</p>\
 <h2>Gavene mine på flere telefoner</h2>\
@@ -301,24 +318,28 @@ fn page(title: &str, main: &str) -> Response {
 }
 
 fn subpage(title: &str, back: &str, back_text: &str, main: &str) -> Response {
-    shell(
-        title,
-        &format!("<a class=\"tilbake\" href=\"{back}\">{back_text}</a>"),
-        main,
-    )
+    shell(title, back, back_text, main, "")
 }
 
-fn shell(title: &str, bar: &str, main: &str) -> Response {
+/// `extra`: more body classes, e.g. the gift's paper for the full-bleed opened-gift page.
+fn shell(title: &str, back: &str, back_text: &str, main: &str, extra: &str) -> Response {
+    let bar = if back.is_empty() {
+        "<span class=\"merke\">Pengegave</span>".to_string()
+    } else {
+        format!("<a class=\"tilbake\" href=\"{back}\">{back_text}</a>")
+    };
     // The native app opens the camera on this link; browsers get instructions.
-    let scan = "<a class=\"skann\" href=\"/app/skann\">Skann QR-kode</a>";
+    let scan = "<a class=\"skann\" href=\"/app/skann\" aria-label=\"Skann QR-kode\" title=\"Skann QR-kode\">\
+                <svg viewBox=\"0 0 24 24\" width=\"28\" height=\"28\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" aria-hidden=\"true\">\
+                <path d=\"M4 8V5a1 1 0 0 1 1-1h3M16 4h3a1 1 0 0 1 1 1v3M20 16v3a1 1 0 0 1-1 1h-3M8 20H5a1 1 0 0 1-1-1v-3M4 12h16\"/></svg></a>";
     let main = format!("<header class=\"topp\">{bar}{scan}</header>{main}");
     html_with_csp(
         StatusCode::OK,
         &layout_with_head(
             title,
             &match design::theme(look()) {
-                Some(t) => format!("app farge-{}", t.key),
-                None => "app".to_string(),
+                Some(t) => format!("app farge-{}{extra}", t.key),
+                None => format!("app{extra}"),
             },
             &format!(
                 "{HEAD}{}",
@@ -390,14 +411,6 @@ struct HomeQuery {
     vis: String,
 }
 
-/// The shelves of the home list, as (query value, tab label).
-const SHELVES: [(&str, &str); 4] = [
-    ("", "Aktive"),
-    ("arkiv", "Arkiv"),
-    ("avbrutt", "Avbrutt"),
-    ("mottatt", "Mottatt"),
-];
-
 fn shelf_link(g: &GiftView) -> (&'static str, &'static str) {
     if g.status == "cancelled" {
         ("/app?vis=avbrutt", "Avbrutte gaver")
@@ -408,124 +421,194 @@ fn shelf_link(g: &GiftView) -> (&'static str, &'static str) {
     }
 }
 
+/// The desk (docs/DESIGN.md): a headline that says what needs you, the waiting gifts as
+/// whole envelopes, the rest as envelope rows. Other shelves are their own pages.
 async fn home(
     State(s): State<AppState>,
     headers: HeaderMap,
     Query(q): Query<HomeQuery>,
 ) -> Result<Response, ApiError> {
-    let dev = api::authenticate(&s, &headers).await?;
-    let shelf = match q.vis.as_str() {
-        "arkiv" => api::Shelf::Archive,
-        "avbrutt" => api::Shelf::Cancelled,
-        _ => api::Shelf::Active,
+    let Some(dev) = api::authenticate(&s, &headers).await? else {
+        return Ok(first_run());
     };
-    // Mottatt: gifts this account opened, not ones it gave.
-    let on_received = q.vis == "mottatt";
-    let gifts = match &dev {
-        Some(dev) if !on_received => api::list(&s, dev, shelf).await?,
-        _ => Vec::new(),
-    };
-    let tabs: String = SHELVES
-        .iter()
-        .map(|(key, label)| {
-            let href = if key.is_empty() {
-                "/app".to_string()
-            } else {
-                format!("/app?vis={key}")
-            };
-            let current = if *key == q.vis.as_str()
-                || (key.is_empty() && shelf == api::Shelf::Active && !on_received)
-            {
-                " aria-current=\"page\""
-            } else {
+    match q.vis.as_str() {
+        "arkiv" => {
+            return shelf_page(
+                &s,
+                &dev,
+                api::Shelf::Archive,
+                "Arkivet",
+                "Arkivet er tomt. Gaver som er åpnet og betalt, havner her, \
+                 av seg selv etter en stund eller når du arkiverer dem.",
+            )
+            .await;
+        }
+        "avbrutt" => {
+            return shelf_page(
+                &s,
+                &dev,
+                api::Shelf::Cancelled,
+                "Avbrutte gaver",
+                "Ingen avbrutte gaver.",
+            )
+            .await;
+        }
+        "mottatt" => {
+            // Gifts this account opened, not ones it gave.
+            let got = api::received(&s, &dev).await?;
+            let keep = if dev.signed_in || got.is_empty() {
                 ""
+            } else {
+                crate::page::KEEP_IT
             };
-            format!("<a href=\"{href}\"{current}>{label}</a>")
-        })
-        .collect();
-    let waiting_n = gifts.iter().filter(|g| waiting(g)).count();
-    let tag = match waiting_n {
-        0 => String::new(),
-        1 => "<p>Én gave venter på deg</p>".to_string(),
-        n => format!("<p>{n} gaver venter på deg</p>"),
+            return Ok(subpage(
+                "Gaver du har fått",
+                "/app",
+                "Gavene dine",
+                &format!(
+                    "<h1>Gaver du har fått</h1><p class=\"hint\">Skannet på denne telefonen.</p>{keep}{}",
+                    received_list(&got)
+                ),
+            ));
+        }
+        _ => {}
+    }
+    let gifts = api::list(&s, &dev, api::Shelf::Active).await?;
+    if gifts.is_empty() {
+        return Ok(first_run());
+    }
+    let (waiting_now, rest): (Vec<&GiftView>, Vec<&GiftView>) =
+        gifts.iter().partition(|g| waiting(g));
+    let (sent, unopened): (Vec<&GiftView>, Vec<&GiftView>) = rest
+        .into_iter()
+        .partition(|g| g.my_sent_at.is_some() || g.status == "sent");
+    // Names the recipient: "venter på deg" would read as a gift *to* the giver.
+    let headline = match (waiting_now.as_slice(), unopened.len()) {
+        ([g], _) => format!("{} har<br>åpnet gaven", esc(&g.recipient_label)),
+        ([_, ..], _) => format!("{} gaver<br>er åpnet", waiting_now.len()),
+        ([], 0) => "Alt er sendt.<br>Godt jobbet.".to_string(),
+        ([], _) => "Ingen gaver<br>er åpnet ennå".to_string(),
     };
-    // Settings belong to an account, which a first-time visitor doesn't have yet.
-    let settings = if dev.is_some() {
-        "<p class=\"konto\"><a href=\"/app/innstillinger\">Innstillinger</a></p>"
-    } else {
+    let heroes: String = waiting_now.iter().map(|g| hero(g)).collect();
+    let section = |title: &str, list: &[&GiftView]| {
+        if list.is_empty() {
+            return String::new();
+        }
+        let rows: String = list.iter().map(|g| row(g)).collect();
+        format!(
+            "<h2 class=\"del-hode\">{title}<span>{}</span></h2><ul class=\"liste\">{rows}</ul>",
+            list.len()
+        )
+    };
+    // Without a login the gifts live in this browser only; the link is the way to keep them.
+    let login = if dev.signed_in {
         ""
-    };
-    let tabs = if dev.is_some() {
-        format!("<nav class=\"hyller\" aria-label=\"Gaver\">{tabs}</nav>")
     } else {
-        String::new()
+        "<a href=\"/app/logg-inn\">Logg inn</a>"
     };
-    let account = if dev.as_ref().is_some_and(|d| d.signed_in) {
-        "<form class=\"konto\" method=\"post\" action=\"/app/logg-ut\">Logget inn · \
-         <button class=\"lenke\">Logg ut</button></form>"
+    let main = format!(
+        "<h1 class=\"hode\">{headline}</h1>{heroes}{}{}\
+         <p id=\"push-status\" class=\"hint\" aria-live=\"polite\"></p>\
+         <button id=\"push\" class=\"knapp sekundar\" hidden>Slå på varsler når gaver åpnes</button>\
+         <a class=\"pluss\" href=\"/app/ny\"><span aria-hidden=\"true\">+</span>Ny gave</a>\
+         <nav class=\"bunn\"><a href=\"/app?vis=mottatt\">Gaver du har fått</a><a href=\"/app/innstillinger\">Innstillinger</a>{login}</nav>\
+         <p class=\"konto midt\">{INFO_LINKS}</p>",
+        section("Ikke åpnet ennå", &unopened),
+        section("Sendt", &sent),
+    );
+    Ok(shell("Pengegave", "", "", &main, ""))
+}
+
+/// No device or no gifts yet: what this is, and the two ways in.
+fn first_run() -> Response {
+    shell(
+        "Pengegave",
+        "",
+        "",
+        "<div class=\"bunke\" aria-hidden=\"true\"><span class=\"konv papir-kraft\"><span class=\"strimmel\"></span></span>\
+         <span class=\"konv papir-klassisk\"><span class=\"strimmel\"></span><span class=\"stempel\"></span></span></div>\
+         <h1 class=\"hode\">Gi penger som en gave, ikke en overføring</h1>\
+         <p>Lag et kort med QR-kode og pakk det inn. Når det skannes får du beskjed, \
+         og sender pengene selv i Vipps.</p>\
+         <a class=\"knapp\" href=\"/app/ny\">Lag din første gave</a>\
+         <p class=\"midt\"><a href=\"/app/skann\">Har du fått et kort? Skann det</a></p>\
+         <nav class=\"bunn\"><a href=\"/app/logg-inn\">Logg inn</a><a href=\"/om\">Slik virker det</a></nav>\
+         <p class=\"konto midt\"><a href=\"/personvern\">Personvern</a> · <a href=\"/hjelp\">Hjelp</a></p>",
+        "",
+    )
+}
+
+async fn shelf_page(
+    s: &AppState,
+    dev: &Device,
+    shelf: api::Shelf,
+    title: &str,
+    empty: &str,
+) -> Result<Response, ApiError> {
+    let gifts = api::list(s, dev, shelf).await?;
+    let list = if gifts.is_empty() {
+        format!("<p class=\"hint\">{empty}</p>")
     } else {
-        "<p class=\"konto\"><a href=\"/app/logg-inn\">Logg inn</a> for å se gavene dine på alle enhetene dine.</p>"
-    };
-    let push = if gifts.is_empty() {
-        ""
-    } else {
-        "<p id=\"push-status\" class=\"hint\" aria-live=\"polite\"></p>\
-         <button id=\"push\" class=\"knapp sekundar\" hidden>Slå på varsler når gaver åpnes</button>"
-    };
-    let mut gifts = gifts;
-    gifts.sort_by_key(|g| !waiting(g)); // stable: the newest-first order stays within each group
-    let list = if on_received {
-        let got = match &dev {
-            Some(dev) => api::received(&s, dev).await?,
-            None => Vec::new(),
-        };
-        let keep = if dev.as_ref().is_some_and(|d| d.signed_in) || got.is_empty() {
-            ""
-        } else {
-            crate::page::KEEP_IT
-        };
-        format!("{keep}{}", received_list(&got))
-    } else if gifts.is_empty() && shelf == api::Shelf::Archive {
-        "<p class=\"hint\">Arkivet er tomt. Gaver som er åpnet og betalt, havner her, \
-         av seg selv etter en stund eller når du arkiverer dem.</p>"
-            .to_string()
-    } else if gifts.is_empty() && shelf == api::Shelf::Cancelled {
-        "<p class=\"hint\">Ingen avbrutte gaver.</p>".to_string()
-    } else if gifts.is_empty() {
-        "<p class=\"hint\">Du har ingen gaver ennå. Lag en, skriv ut QR-koden og pakk den inn. \
-         Når gaven åpnes, får du beskjed og sender pengene selv i Vipps.</p>"
-            .to_string()
-    } else {
-        let items: String = gifts
+        let rows: String = gifts
             .iter()
-            .map(|g| {
-                format!(
-                    "<li><a class=\"rad{venter}\" href=\"/app/gave/{id}\">\
-                     <span class=\"pakke papir-{wrap}\" aria-hidden=\"true\"></span>\
-                     <span class=\"rad-tekst\"><strong>Til {to}</strong><small>{state}</small></span>\
-                     <span class=\"rad-belop\">{amount}</span></a></li>",
-                    venter = if waiting(g) { " venter" } else { "" },
-                    wrap = esc(&g.wrapping),
-                    id = esc(&g.id),
-                    to = esc(&g.recipient_label),
-                    amount = kroner(g.my_amount_nok),
-                    state = match (shelf, g.sent_at) {
-                        (api::Shelf::Archive, Some(t)) => format!("Sendt {}", date(t)),
-                        _ => esc(&state_text(g)),
-                    },
-                )
+            .map(|g| match (shelf, g.sent_at) {
+                (api::Shelf::Archive, Some(t)) => row_with(g, &format!("Sendt {}", date(t))),
+                _ => row(g),
             })
             .collect();
-        format!("<ul class=\"liste\">{items}</ul>")
+        format!("<ul class=\"liste\">{rows}</ul>")
     };
-    Ok(shell(
-        "Pengegave",
-        "<span class=\"merke\">Pengegave</span>",
-        &format!(
-            "<section class=\"pakkehode\">{bow}<h1>Gavene dine</h1>{tag}</section>{tabs}{list}<a class=\"knapp\" href=\"/app/ny\">Lag en ny gave</a>{push}{account}{settings}<p class=\"konto\">{INFO_LINKS}</p>",
-            bow = crate::page::BOW,
-        ),
+    Ok(subpage(
+        title,
+        "/app",
+        "Gavene dine",
+        &format!("<h1>{title}</h1>{list}"),
     ))
+}
+
+/// A waiting gift on the home screen: the whole envelope, amount and all.
+fn hero(g: &GiftView) -> String {
+    format!(
+        "<a class=\"konv hel papir-{wrap}\" href=\"/app/gave/{id}\"><span class=\"strimmel\"></span>\
+         <span class=\"stempel\"></span><small>Til</small><strong>{to}</strong>\
+         <span class=\"sum\">{amount}</span><em>Åpnet {ago}</em>\
+         <span class=\"knapp\">Send pengene</span></a>",
+        wrap = esc(&g.wrapping),
+        id = esc(&g.id),
+        to = esc(&g.recipient_label),
+        amount = kroner(g.my_amount_nok),
+        ago = g.opened_at.map(ago).unwrap_or_default(),
+    )
+}
+
+fn row(g: &GiftView) -> String {
+    row_with(g, &state_text(g))
+}
+
+fn row_with(g: &GiftView, state: &str) -> String {
+    format!(
+        "<li><a class=\"konv papir-{wrap}\" href=\"/app/gave/{id}\"><span class=\"strimmel\"></span>\
+         <span class=\"konv-tekst\"><strong>Til {to}</strong><small>{state}</small></span>\
+         <span class=\"rad-belop\">{amount}</span></a></li>",
+        wrap = esc(&g.wrapping),
+        id = esc(&g.id),
+        to = esc(&g.recipient_label),
+        state = esc(state),
+        amount = kroner(g.my_amount_nok),
+    )
+}
+
+/// "for 3 min siden", "for 2 t siden", or the date once it is older than a day.
+fn ago(t: i64) -> String {
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(t, |d| d.as_secs() as i64);
+    match now - t {
+        d if d < 60 => "nå".to_string(),
+        d if d < 3600 => format!("for {} min siden", d / 60),
+        d if d < DAY => format!("for {} t siden", d / 3600),
+        _ => date(t),
+    }
 }
 
 fn received_list(got: &[api::ReceivedGift]) -> String {
@@ -537,9 +620,8 @@ fn received_list(got: &[api::ReceivedGift]) -> String {
         .iter()
         .map(|g| {
             format!(
-                "<li><a class=\"rad\" href=\"/g/{tok}\">\
-                 <span class=\"pakke papir-{wrap}\" aria-hidden=\"true\"></span>\
-                 <span class=\"rad-tekst\"><strong>Fra {from}</strong><small>Åpnet {when}</small></span>\
+                "<li><a class=\"konv papir-{wrap}\" href=\"/g/{tok}\"><span class=\"strimmel\"></span>\
+                 <span class=\"konv-tekst\"><strong>Fra {from}</strong><small>Åpnet {when}</small></span>\
                  <span class=\"rad-belop\">{amount}</span></a></li>",
                 tok = esc(&g.token),
                 wrap = esc(&g.wrapping),
@@ -562,7 +644,7 @@ fn state_text(g: &GiftView) -> String {
             format!("Spleis, {} {who} · ikke åpnet", g.givers)
         }
         "created" => "Ikke åpnet ennå".into(),
-        "opened" if g.my_sent_at.is_none() => "Åpnet! Send pengene".into(),
+        "opened" if g.my_sent_at.is_none() => "Åpnet. Send pengene".into(),
         "opened" => "Åpnet. Du har sendt din del".into(),
         "sent" => "Pengene er sendt".into(),
         _ => "Avbrutt".into(),
@@ -630,33 +712,52 @@ async fn new_form() -> Response {
 }
 
 fn gift_form(f: &GiftForm, error: &str) -> String {
+    let wrap = design::paper(&f.wrapping).unwrap_or(&design::PAPERS[0]);
+    let occasion = design::occasion(&f.theme).unwrap_or(&design::OCCASIONS[0]);
+    // The envelope at the top redraws as the giver types (client/src/lib.rs); without the
+    // client it shows what was typed so far, or the placeholders.
+    let more_open = !(f.message.is_empty() && f.spleis.is_empty());
     format!(
-        "<h1>Ny gave</h1>{error}<form class=\"skjema\" method=\"post\" action=\"/app/ny\">\
+        "<h1>Ny gave</h1>{error}<form class=\"skjema ny\" method=\"post\" action=\"/app/ny\">\
+         <div class=\"konv stor forhand papir-{wrap}\" aria-hidden=\"true\"><span class=\"strimmel\"></span><span class=\"stempel\"></span>\
+         <p class=\"til\">Til</p><p class=\"navn\">{to_or}</p>\
+         <p class=\"fra\">fra <span class=\"avsender\">{from_or}</span> · <span class=\"anledning\">{occasion}</span></p>\
+         <p class=\"sum\">{amount_or}</p></div>\
          <label>Til<input name=\"recipient_label\" required maxlength=\"60\" placeholder=\"Mormor\" value=\"{to}\"></label>\
          <label>Fra<input name=\"from_label\" required maxlength=\"60\" placeholder=\"Ola og Kari\" value=\"{from}\"></label>\
-         <label>Beløp (kr)<input name=\"amount_nok\" type=\"number\" inputmode=\"numeric\" min=\"1\" max=\"100000\" required value=\"{amount}\"></label>\
-         <label>Hilsen<textarea name=\"message\" maxlength=\"500\" rows=\"3\" placeholder=\"God jul!\">{message}</textarea></label>\
+         <label>Beløp (kr)<input name=\"amount_nok\" type=\"number\" inputmode=\"numeric\" min=\"1\" max=\"100000\" required placeholder=\"500\" value=\"{amount}\"></label>\
          <fieldset><legend>Anledning</legend><div class=\"valg\">{themes}</div></fieldset>\
-         <fieldset><legend>Gavepapir</legend><div class=\"valg\">{wrappings}</div></fieldset>\
-         <details{open}><summary>Spleis med andre</summary>\
-         <label><input type=\"checkbox\" name=\"spleis\" value=\"1\"{checked}> La andre bli med</label>\
+         <fieldset><legend>Gavepapir</legend><div class=\"valg prover\">{wrappings}</div></fieldset>\
+         <details{more}><summary>Flere valg: hilsen og spleis</summary>\
+         <label>Hilsen på kortet<textarea name=\"message\" maxlength=\"500\" rows=\"3\" placeholder=\"God jul!\">{message}</textarea></label>\
+         <fieldset><legend>Spleis med andre</legend>\
+         <label class=\"rad-valg\"><input type=\"checkbox\" name=\"spleis\" value=\"1\"{checked}> La andre bli med</label>\
          <p class=\"hint\">Du får en lenke å dele. Ingen ser hva de andre gir, bare totalen når gaven åpnes.</p>\
          <label>Minst (kr)<input name=\"min_nok\" type=\"number\" inputmode=\"numeric\" min=\"1\" value=\"{min}\"></label>\
          <label>Høyst (kr)<input name=\"max_nok\" type=\"number\" inputmode=\"numeric\" min=\"1\" value=\"{max}\"></label>\
          <label>Frist for å bli med<input name=\"deadline\" type=\"date\" value=\"{deadline}\"></label>\
-         </details><button class=\"knapp\">Lag gaven</button></form>",
+         </fieldset></details><button class=\"knapp\">Lag gaven</button></form>",
+        wrap = wrap.key,
+        occasion = occasion.name,
         to = esc(&f.recipient_label),
+        to_or = esc(or(&f.recipient_label, "Mormor")),
         from = esc(&f.from_label),
+        from_or = esc(or(&f.from_label, "Ola og Kari")),
         amount = esc(&f.amount_nok),
+        amount_or = number(&f.amount_nok).map_or("500\u{a0}kr".to_string(), kroner),
         message = esc(&f.message),
         themes = choices("theme", &occasions(), &f.theme, ""),
         wrappings = choices("wrapping", &papers(), &f.wrapping, "papir-"),
-        open = if f.spleis.is_empty() { "" } else { " open" },
+        more = if more_open { " open" } else { "" },
         checked = if f.spleis.is_empty() { "" } else { " checked" },
         min = esc(&f.min_nok),
         max = esc(&f.max_nok),
         deadline = esc(&f.deadline),
     )
+}
+
+fn or<'a>(s: &'a str, placeholder: &'a str) -> &'a str {
+    if s.trim().is_empty() { placeholder } else { s }
 }
 
 fn occasions() -> Vec<(&'static str, &'static str)> {
@@ -723,21 +824,18 @@ async fn gift(
     let id = esc(&g.id);
     let to = esc(&g.recipient_label);
     let spleis = g.givers > 1 || g.join_url.is_some();
-    let pill = match () {
-        _ if waiting(&g) => " venter",
-        _ if g.my_sent_at.is_some() || g.status == "sent" => " ferdig",
-        _ => "",
-    };
-    // The gift tag on the gift's own wrapping paper: how the giver recognises it.
+    // The envelope: the gift's paper as its strip, the name and the amount. When the gift
+    // waits for this giver the whole page wears the paper (body class below) and the
+    // WASM client plays the opening once.
     let mut main = format!(
-        "<section class=\"lapp papir-{wrap}\"><div class=\"lapp-kort\">\
-         <h1>Til {to}</h1><p>fra {from}</p></div></section>\
-         <p class=\"status{pill}\">{state}</p>\
-         <p class=\"sum\">{amount}</p>{share}",
+        "<section class=\"konv stor papir-{wrap}\"><span class=\"strimmel\"></span><span class=\"stempel\"></span>\
+         <p class=\"til\">Til</p><h1>{to}</h1><p class=\"fra\">fra {from}{occasion}</p>\
+         <p class=\"sum\">{amount}</p>{share}</section>{timeline}",
         wrap = esc(&g.wrapping),
         from = esc(&g.from_label),
-        state = esc(&state_text(&g)),
+        occasion = design::occasion(&g.theme).map_or(String::new(), |o| format!(" · {}", o.name)),
         amount = kroner(g.my_amount_nok),
+        timeline = timeline(&g),
         share = match (spleis, g.total_nok) {
             (true, Some(t)) => format!(
                 "<p class=\"dempet\">Din del av {} til sammen</p>",
@@ -752,21 +850,18 @@ async fn gift(
     );
 
     if waiting(&g) {
-        // A real sequence, so numbered. Step 1 needs the WASM client (clipboard) and
-        // stays hidden without it; the CSS counter keeps the numbering right either way.
+        // Vipps has no public link that pre-fills a person's number or an amount
+        // (docs/ARCHITECTURE.md). The WASM client copies the amount in the tap and
+        // rewrites the hint; without it the giver types the amount.
         main += &format!(
-            "<ol class=\"steg\">\
-             <li hidden><p>Kopier beløpet, så du kan lime det inn i Vipps.</p>\
-             <button id=\"kopier\" class=\"knapp sekundar\" data-belop=\"{digits}\">Kopier {amount}</button></li>\
-             <li><p>Send {amount} til {to} i Vipps.</p>\
-             <a class=\"knapp sekundar\" href=\"vipps://\">Åpne Vipps</a></li>\
-             <li><p>Kom tilbake hit og si fra.</p>\
+            "<a id=\"vipps\" class=\"knapp\" href=\"vipps://\" data-belop=\"{digits}\">Send {amount} i Vipps</a>\
+             <p id=\"vipps-hint\" class=\"hint midt\">Skriv beløpet inn selv i Vipps.</p>\
              <form method=\"post\" action=\"/app/gave/{id}/sendt\">\
-             <button class=\"knapp\">Jeg har sendt pengene</button></form></li></ol>",
+             <button class=\"knapp sekundar\">Pengene er sendt</button></form>\
+             <div class=\"konfetti\" aria-hidden=\"true\">{confetti}</div>",
             amount = kroner(g.my_amount_nok),
-            // Vipps has no public link that pre-fills a person's number or an amount
-            // (docs/ARCHITECTURE.md), so the amount goes via the clipboard.
             digits = g.my_amount_nok,
+            confetti = "<span></span>".repeat(crate::page::CONFETTI),
         );
     }
     if let Some(m) = g.message.as_deref() {
@@ -830,7 +925,34 @@ async fn gift(
         );
     }
     let (back, back_text) = shelf_link(&g);
-    Ok(subpage(&format!("Til {to}"), back, back_text, &main))
+    let fest = if waiting(&g) {
+        format!(" fest papir-{}", esc(&g.wrapping))
+    } else {
+        String::new()
+    };
+    Ok(shell(&format!("Til {to}"), back, back_text, &main, &fest))
+}
+
+/// Where the gift is, as the filled and unfilled dots of its life.
+fn timeline(g: &GiftView) -> String {
+    let step = |done: bool, text: String| {
+        let class = if done { " class=\"na\"" } else { "" };
+        format!("<li{class}>{text}</li>")
+    };
+    let mut s = step(true, format!("Laget {}", date(g.created_at)));
+    if g.status == "cancelled" {
+        s += &step(true, "Avbrutt".into());
+        return format!("<ol class=\"tidslinje\">{s}</ol>");
+    }
+    s += &match g.opened_at {
+        Some(t) => step(true, format!("Åpnet {}", date(t))),
+        None => step(false, "Åpnet".into()),
+    };
+    s += &match g.my_sent_at.or(g.sent_at) {
+        Some(t) => step(true, format!("Pengene sendt {}", date(t))),
+        None => step(false, "Pengene sendt".into()),
+    };
+    format!("<ol class=\"tidslinje\">{s}</ol>")
 }
 
 async fn sent(
@@ -902,38 +1024,73 @@ async fn settings_page(s: &AppState, dev: &Device, notice: &str) -> ApiResult<Re
         .await?
         .map(|d| d.to_string())
         .unwrap_or_default();
-    // daisyUI's own names, capitalised: "Emerald", "Dim".
+    // Three choices up front: the phone's, light, dark. The other daisyUI themes fold away.
+    let main_looks = choices(
+        "utseende",
+        &[
+            ("auto", "Som telefonen"),
+            (design::LIGHT, "Lys"),
+            (design::DARK, "Mørk"),
+        ],
+        look(),
+        "farge-",
+    );
     let names: Vec<String> = design::THEMES
         .iter()
         .map(|t| t.key[..1].to_uppercase() + &t.key[1..])
         .collect();
-    let mut themes = vec![("auto", "Som telefonen")];
-    themes.extend(
-        design::THEMES
-            .iter()
-            .zip(&names)
-            .map(|(t, n)| (t.key, n.as_str())),
-    );
-    let looks = choices("utseende", &themes, look(), "farge-");
+    let others: Vec<(&str, &str)> = design::THEMES
+        .iter()
+        .zip(&names)
+        .filter(|(t, _)| t.key != design::LIGHT && t.key != design::DARK)
+        .map(|(t, n)| (t.key, n.as_str()))
+        .collect();
+    let other_chosen = others.iter().any(|o| o.0 == look());
+    let other_looks = choices_unchecked("utseende", &others, look(), "farge-");
+    let account = if dev.signed_in {
+        "<li><form method=\"post\" action=\"/app/logg-ut\"><span>Logget inn</span>\
+         <button class=\"lenke\">Logg ut</button></form></li>"
+    } else {
+        "<li><a href=\"/app/logg-inn\"><span>Logg inn<small>Se gavene dine på alle enhetene dine</small></span></a></li>"
+    };
     Ok(page(
         "Innstillinger",
         &format!(
             "<h1>Innstillinger</h1>{notice}\
+             <h2 class=\"del-hode\">Gaver</h2>\
+             <ul class=\"rader\"><li><a href=\"/app?vis=arkiv\">Arkivet</a></li>\
+             <li><a href=\"/app?vis=avbrutt\">Avbrutte gaver</a></li>\
+             <li><a href=\"/app?vis=mottatt\">Gaver du har fått</a></li></ul>\
+             <h2 class=\"del-hode\">Konto</h2><ul class=\"rader\">{account}</ul>\
              <form class=\"skjema\" method=\"post\" action=\"/app/innstillinger\">\
-             <fieldset><legend>Fargetema</legend><div class=\"valg\">{looks}</div></fieldset>\
-             <label for=\"dager\">Flytt gaver til arkivet automatisk, så mange dager etter at pengene er sendt</label>\
+             <h2 class=\"del-hode\">Utseende</h2>\
+             <div class=\"valg\">{main_looks}</div>\
+             <details{open}><summary>Flere farger</summary><div class=\"valg\">{other_looks}</div></details>\
+             <h2 class=\"del-hode\">Arkivering</h2>\
+             <label for=\"dager\">Flytt gaver til arkivet av seg selv, så mange dager etter at pengene er sendt</label>\
              <input id=\"dager\" name=\"dager\" type=\"number\" inputmode=\"numeric\" min=\"1\" max=\"3650\" value=\"{days}\">\
              <p class=\"hint\">La feltet stå tomt for å arkivere selv. Arkiverte gaver beholdes til du sletter dem.</p>\
              <button class=\"knapp\">Lagre</button></form>\
-             <details><summary>Slett kontoen</summary>\
+             <details class=\"stille\"><summary>Slett kontoen</summary>\
              <p>Alle gavene dine slettes, også andelene andre har gitt i spleiser du har startet, \
              og det du har gitt i andres spleiser. Alle enheter som er logget inn på kontoen, logges ut. \
              Det kan ikke angres.</p>\
              <form method=\"post\" action=\"/app/slett-konto\">\
              <button class=\"knapp fare\">Slett kontoen og alle gavene</button></form></details>\
-             <p class=\"konto\">{INFO_LINKS}</p>"
+             <p class=\"konto midt\">{INFO_LINKS}</p>",
+            open = if other_chosen { " open" } else { "" },
         ),
     ))
+}
+
+/// Like [`choices`], but nothing is checked unless `chosen` is in the list: the second
+/// group of one radio name.
+fn choices_unchecked(name: &str, options: &[(&str, &str)], chosen: &str, swatch: &str) -> String {
+    if options.iter().any(|o| o.0 == chosen) {
+        choices(name, options, chosen, swatch)
+    } else {
+        choices(name, options, chosen, swatch).replace(" checked", "")
+    }
 }
 
 async fn save_settings(
@@ -1044,40 +1201,55 @@ async fn card_page(
     let to = esc(&g.recipient_label);
     let gid = esc(&g.id);
     let sizes: Vec<(&str, &str)> = design::SIZES.iter().map(|z| (z.0, z.1)).collect();
+    // Sizes are links: the preview reloads at once. Design changes are rarer and fold away.
+    let size_links: String = sizes
+        .iter()
+        .map(|(key, label)| {
+            let current = if *key == size.0 {
+                " aria-current=\"page\""
+            } else {
+                ""
+            };
+            format!("<a href=\"/app/gave/{gid}/kort?storrelse={key}\"{current}>{label}</a>")
+        })
+        .collect();
     let design_form = if g.status == "created" {
         format!(
-            "<form class=\"skjema\" method=\"post\" action=\"/app/gave/{gid}/kort\">\
+            "<details><summary>Endre anledning og gavepapir</summary>\
+             <form class=\"skjema\" method=\"post\" action=\"/app/gave/{gid}/kort\">\
+             <input type=\"hidden\" name=\"storrelse\" value=\"{z}\">\
              <fieldset><legend>Anledning</legend><div class=\"valg\">{themes}</div></fieldset>\
-             <fieldset><legend>Gavepapir</legend><div class=\"valg\">{papers}</div></fieldset>\
-             <fieldset><legend>Størrelse</legend><div class=\"valg\">{sizes}</div></fieldset>\
-             <button class=\"knapp sekundar\">Vis kortet med disse valgene</button></form>\
-             <p class=\"dempet\">Anledning og gavepapir gjelder også når {to} åpner gaven.</p>",
+             <fieldset><legend>Gavepapir</legend><div class=\"valg prover\">{papers}</div></fieldset>\
+             <p class=\"hint\">Gjelder også når {to} åpner gaven.</p>\
+             <button class=\"knapp sekundar\">Vis kortet med disse valgene</button></form></details>",
             themes = choices("theme", &occasions(), &g.theme, ""),
             papers = choices("wrapping", &papers(), &g.wrapping, "papir-"),
-            sizes = choices("storrelse", &sizes, size.0, ""),
-        )
-    } else {
-        "<p class=\"dempet\">Gaven er åpnet, så designet ligger fast.</p>".to_string()
-    };
-    let mail = if dev.signed_in {
-        format!(
-            "<form class=\"skjema\" method=\"post\" action=\"/app/gave/{gid}/kort/send\">\
-             <input type=\"hidden\" name=\"storrelse\" value=\"{z}\">\
-             <label>E-postadressen du logget inn med<input type=\"email\" name=\"email\" required \
-             autocomplete=\"email\"></label>\
-             <button class=\"knapp sekundar\">Send PDF-en til meg</button></form>",
             z = size.0,
         )
     } else {
-        "<p class=\"dempet\"><a href=\"/app/logg-inn\">Logg inn</a> for å få kortet på e-post.</p>"
+        "<p class=\"hint\">Gaven er åpnet, så designet ligger fast.</p>".to_string()
+    };
+    let mail = if dev.signed_in {
+        format!(
+            "<details><summary>Send PDF-en på e-post</summary>\
+             <form class=\"skjema\" method=\"post\" action=\"/app/gave/{gid}/kort/send\">\
+             <input type=\"hidden\" name=\"storrelse\" value=\"{z}\">\
+             <label>E-postadressen du logget inn med<input type=\"email\" name=\"email\" required \
+             autocomplete=\"email\"></label>\
+             <button class=\"knapp sekundar\">Send PDF-en til meg</button></form></details>",
+            z = size.0,
+        )
+    } else {
+        "<p class=\"hint\"><a href=\"/app/logg-inn\">Logg inn</a> for å få kortet på e-post.</p>"
             .to_string()
     };
     let main = format!(
         "<h1>Gavekort til {to}</h1>{notice}\
          <div class=\"kort-forhand\">{svg}</div>\
+         <nav class=\"piller\" aria-label=\"Størrelse\">{size_links}</nav>\
          <a class=\"knapp\" href=\"/app/gave/{gid}/kort.pdf?storrelse={z}\">Last ned PDF ({z_up})</a>\
-         <p class=\"dempet\">Åpne PDF-en for å skrive den ut eller dele den.</p>\
-         <h2>Send på e-post</h2>{mail}<h2>Velg design</h2>{design_form}",
+         <p class=\"hint midt\">Åpne PDF-en for å skrive den ut eller dele den. Skriv ut i faktisk størrelse, ikke «tilpass siden».</p>\
+         {mail}{design_form}",
         svg = card_svg(&g, &url, size.0),
         z = size.0,
         z_up = size.0.to_uppercase(),
@@ -1248,9 +1420,9 @@ struct LoginForm {
     code: String,
 }
 
-const LOGIN_INTRO: &str = "<h1>Logg inn</h1><p>Skriv e-postadressen din, så sender vi deg en kode. \
-    Da ser du gavene dine på alle enhetene dine, og gaver du har laget her blir med.</p>\
-    <p class=\"hint\">Vi lagrer ikke adressen, bare et fingeravtrykk av den som kjenner deg igjen.</p>";
+/// A sealed envelope: the code is on its way.
+const LOGIN_ENVELOPE: &str = "<div class=\"bunke en\" aria-hidden=\"true\"><span class=\"konv papir-gull\">\
+    <span class=\"strimmel\"></span><span class=\"stempel\"></span></span></div>";
 
 async fn login_form() -> Response {
     page("Logg inn", &email_form("", ""))
@@ -1258,21 +1430,38 @@ async fn login_form() -> Response {
 
 fn email_form(email: &str, error: &str) -> String {
     format!(
-        "{LOGIN_INTRO}{error}<form class=\"skjema\" method=\"post\" action=\"/app/logg-inn\">\
+        "{LOGIN_ENVELOPE}<h1 class=\"hode\">Logg inn</h1>\
+         <p>Skriv e-postadressen din, så sender vi deg en kode. Da ser du gavene dine på alle \
+         enhetene dine, og gaver du har laget her blir med.</p>{error}\
+         <form class=\"skjema\" method=\"post\" action=\"/app/logg-inn\">\
          <label>E-post<input name=\"email\" type=\"email\" autocomplete=\"email\" required \
-         maxlength=\"254\" value=\"{}\"></label><button class=\"knapp\">Send kode</button></form>",
+         maxlength=\"254\" placeholder=\"navn@example.no\" value=\"{}\"></label><button class=\"knapp\">Send kode</button></form>\
+         <p class=\"hint\">Vi lagrer ikke adressen, bare et fingeravtrykk av den som kjenner deg igjen.</p>",
         esc(email)
     )
 }
 
-fn code_form(error: &str) -> String {
+#[derive(Deserialize, Default)]
+struct CodeQuery {
+    #[serde(default)]
+    kode: String,
+}
+
+/// The link in the code mail: the field comes filled in, one tap left.
+async fn login_code_form(Query(q): Query<CodeQuery>) -> Response {
+    page("Skriv inn koden", &code_form(&q.kode, ""))
+}
+
+fn code_form(code: &str, error: &str) -> String {
     format!(
-        "<h1>Skriv inn koden</h1><p>Vi har sendt deg en kode på åtte tegn, som ABCD-1234. Den gjelder i 15 minutter.</p>{error}\
+        "{LOGIN_ENVELOPE}<h1 class=\"hode\">Skriv inn koden</h1>\
+         <p>Vi har sendt deg en kode på åtte tegn, som ABCD-1234. Den gjelder i 15 minutter.</p>{error}\
          <form class=\"skjema\" method=\"post\" action=\"/app/logg-inn/kode\">\
-         <label>Kode<input name=\"code\" autocomplete=\"one-time-code\" autocapitalize=\"characters\" \
-         autocorrect=\"off\" spellcheck=\"false\" maxlength=\"12\" required></label>\
+         <label>Kode<input class=\"kode\" name=\"code\" autocomplete=\"one-time-code\" autocapitalize=\"characters\" \
+         autocorrect=\"off\" spellcheck=\"false\" maxlength=\"12\" placeholder=\"ABCD-1234\" required value=\"{}\"></label>\
          <button class=\"knapp\">Logg inn</button></form>\
-         <p class=\"hint\"><a href=\"/app/logg-inn\">Fikk du ingen e-post? Prøv igjen.</a></p>"
+         <p class=\"hint midt\"><a href=\"/app/logg-inn\">Fikk du ingen e-post? Prøv igjen.</a></p>",
+        esc(code)
     )
 }
 
@@ -1289,7 +1478,7 @@ async fn login_start(
     .await;
     match result {
         Ok(cookie) => {
-            let mut res = page("Skriv inn koden", &code_form(""));
+            let mut res = page("Skriv inn koden", &code_form("", ""));
             if let Some(c) = cookie.and_then(|c| c.parse().ok()) {
                 res.headers_mut().insert(header::SET_COOKIE, c);
             }
@@ -1306,7 +1495,7 @@ async fn login_code(State(s): State<AppState>, dev: Device, Form(f): Form<LoginF
     match crate::login::verify(&s, &dev, &f.code).await {
         Ok(()) => Redirect::to("/app").into_response(),
         Err(e) => match error_box(e) {
-            Ok(b) => page("Skriv inn koden", &code_form(&b)),
+            Ok(b) => page("Skriv inn koden", &code_form("", &b)),
             Err(r) => r,
         },
     }

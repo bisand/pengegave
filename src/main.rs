@@ -78,6 +78,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             url,
             key,
             from: env("MAIL_FROM", "no-reply@pengegave.eu"),
+            base_url: state.base_url.clone(),
             http: reqwest::Client::builder()
                 .timeout(std::time::Duration::from_secs(10))
                 .build()?,

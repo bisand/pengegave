@@ -184,9 +184,9 @@ pub fn paper(key: &str) -> Option<&'static Paper> {
 
 /// Print sizes. All are ISO A, so one layout scales to each.
 pub const SIZES: &[(&str, &str, u32, u32)] = &[
-    ("a6", "A6, postkort (10,5 × 14,8 cm)", 105, 148),
-    ("a5", "A5 (14,8 × 21 cm)", 148, 210),
-    ("a4", "A4, helt ark (21 × 29,7 cm)", 210, 297),
+    ("a6", "A6 postkort", 105, 148),
+    ("a5", "A5", 148, 210),
+    ("a4", "A4 helt ark", 210, 297),
 ];
 
 pub fn size(key: &str) -> &'static (&'static str, &'static str, u32, u32) {
@@ -225,10 +225,24 @@ pub struct Theme {
 }
 
 /// What "Som telefonen" wears in light and in dark.
-pub const LIGHT: &str = "emerald";
-pub const DARK: &str = "dim";
+pub const LIGHT: &str = "papir";
+pub const DARK: &str = "kveld";
 
 pub const THEMES: &[Theme] = &[
+    // Not daisyUI: paper. Ink on cream, one deep green; the gift's paper is the colour.
+    Theme {
+        key: "papir",
+        dark: false,
+        vars: "--blekk:#141311;--papp:#f3efe6;--lapp:#fffdf8;--band:#0f5c45;--knapptekst:#ffffff;--sol:#f2c14e;--pa-sol:#2b1d00;--gronn:#0f5c45;--pa-gronn:#ffffff;--fare:#a32d2d;--pa-fare:#ffffff;--natt:#141311;--pa-natt:#f3efe6;--dempet:#5f5c54;--kant:#857f72",
+        page: "#f3efe6",
+    },
+    // The same desk in the evening: cream ink on a warm near-black, never blue-grey.
+    Theme {
+        key: "kveld",
+        dark: true,
+        vars: "--blekk:#ece7dc;--papp:#191815;--lapp:#24221e;--band:#7fd1ae;--knapptekst:#0b2a20;--sol:#f2c14e;--pa-sol:#2b1d00;--gronn:#7fd1ae;--pa-gronn:#0b2a20;--fare:#ef8f88;--pa-fare:#2a0806;--natt:#0f0e0c;--pa-natt:#ece7dc;--dempet:#aaa598;--kant:#827d71",
+        page: "#191815",
+    },
     Theme {
         key: "light",
         dark: false,
@@ -330,12 +344,6 @@ pub const THEMES: &[Theme] = &[
         dark: true,
         vars: "--blekk:#c59f61;--papp:#1e151d;--lapp:#261b25;--band:#db924c;--knapptekst:#110802;--sol:#ffd260;--pa-sol:#161003;--gronn:#9db787;--pa-gronn:#090c07;--fare:#fc9581;--pa-fare:#150806;--natt:#120c12;--pa-natt:#c9c7c9;--dempet:#a58555;--kant:#856a49",
         page: "#1e151d",
-    },
-    Theme {
-        key: "dim",
-        dark: true,
-        vars: "--blekk:#b2ccd6;--papp:#242933;--lapp:#2a303c;--band:#9fe88d;--knapptekst:#091307;--sol:#efd057;--pa-sol:#141003;--gronn:#62efbd;--pa-gronn:#03140d;--fare:#ffae9b;--pa-fare:#160b09;--natt:#1c212b;--pa-natt:#b2ccd6;--dempet:#899da8;--kant:#6e7e89",
-        page: "#242933",
     },
     Theme {
         key: "nord",
@@ -498,7 +506,60 @@ pub fn card_pdf(svg: &str) -> Result<Vec<u8>, String> {
         ..Default::default()
     };
     let tree = usvg::Tree::from_str(svg, &opt).map_err(|e| e.to_string())?;
-    svg2pdf::to_pdf(&tree, Default::default(), Default::default()).map_err(|e| e.to_string())
+    // usvg measures the SVG's millimetres in CSS px (96/in); at the default 72 dpi the
+    // page came out a third too big and "A6" printed as 14 × 20 cm.
+    let page = svg2pdf::PageOptions { dpi: 96.0 };
+    let pdf = svg2pdf::to_pdf(&tree, Default::default(), page).map_err(|e| e.to_string())?;
+    Ok(print_actual_size(pdf))
+}
+
+/// Appends an incremental update that asks viewers not to scale when printing
+/// (`/PrintScaling /None`), so an A6 card comes out of an A4 printer at 10,5 × 14,8 cm.
+/// Print dialogs that insist on "fit to page" still win; the card page says so.
+fn print_actual_size(mut pdf: Vec<u8>) -> Vec<u8> {
+    let text = String::from_utf8_lossy(&pdf).into_owned();
+    let after = |key: &str| -> Option<String> {
+        let i = text.rfind(key)? + key.len();
+        Some(
+            text[i..]
+                .trim_start()
+                .chars()
+                .take_while(|c| c.is_ascii_digit())
+                .collect(),
+        )
+    };
+    let (Some(root), Some(size), Some(prev)) = (after("/Root"), after("/Size"), after("startxref"))
+    else {
+        return pdf;
+    };
+    let catalog = match text.find(&format!("{root} 0 obj")) {
+        Some(i) => &text[i..],
+        None => return pdf,
+    };
+    let Some(pages) = catalog.find("/Pages").map(|i| {
+        catalog[i + 6..]
+            .trim_start()
+            .chars()
+            .take_while(|c| c.is_ascii_digit())
+            .collect::<String>()
+    }) else {
+        return pdf;
+    };
+    let info = after("/Info")
+        .filter(|s| !s.is_empty())
+        .map(|i| format!(" /Info {i} 0 R"))
+        .unwrap_or_default();
+    let obj_at = pdf.len() + 1;
+    let obj = format!(
+        "\n{root} 0 obj\n<< /Type /Catalog /Pages {pages} 0 R /ViewerPreferences << /PrintScaling /None >> >>\nendobj\n"
+    );
+    let xref_at = obj_at - 1 + obj.len();
+    let tail = format!(
+        "xref\n{root} 1\n{obj_at:010} 00000 n \ntrailer\n<< /Size {size} /Root {root} 0 R{info} /Prev {prev} >>\nstartxref\n{xref_at}\n%%EOF\n"
+    );
+    pdf.extend_from_slice(obj.as_bytes());
+    pdf.extend_from_slice(tail.as_bytes());
+    pdf
 }
 
 // ---------- motifs (100×100) ----------
@@ -690,6 +751,14 @@ mod tests {
                 });
                 let pdf = card_pdf(&svg).unwrap_or_else(|e| panic!("{} {}: {e}", o.key, p.key));
                 assert!(pdf.starts_with(b"%PDF"));
+                // A6 is 105 × 148 mm = 297.6 × 419.5 pt, and it prints at that size.
+                let text = String::from_utf8_lossy(&pdf);
+                assert!(
+                    text.contains("/MediaBox [0 0 297.63782 419.5276]"),
+                    "{}",
+                    o.key
+                );
+                assert!(text.contains("/PrintScaling /None") && text.ends_with("%%EOF\n"));
                 // The text is set in the embedded face, not dropped for a missing font.
                 assert!(
                     pdf.windows(8).any(|w| w == b"Fraunces"),

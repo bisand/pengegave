@@ -415,7 +415,10 @@ async fn recipient_page_opens_with_a_form_post(db: PgPool) {
     let (st, body) = send(&app, get(format!("/g/{tok}"))).await;
     let page = String::from_utf8(body).unwrap();
     assert_eq!(st, StatusCode::OK);
-    assert!(page.contains("Til &lt;Kari&gt;"), "escaped: {page}");
+    assert!(
+        page.contains("<h1>&lt;Kari&gt;</h1>") && !page.contains("<Kari>"),
+        "escaped: {page}"
+    );
     assert!(page.contains("papir-stripete"));
     // The client adds feedback on bad networks, so the page must be allowed to load it.
     assert!(page.contains("src=\"/boot.js\""));
@@ -585,8 +588,8 @@ async fn giver_app_with_cookie(db: PgPool) {
     assert_eq!(rec.endpoints(), ["https://fcm.googleapis.com/fcm/send/org"]);
     let (_, gift) = page(&app, &location, Some(&per)).await;
     assert!(gift.contains("vipps://") && gift.contains("1\u{202f}200\u{a0}kr"));
-    // The copy button carries the bare number Vipps accepts when pasted.
-    assert!(gift.contains("id=\"kopier\"") && gift.contains("data-belop=\"200\""));
+    // The Vipps link carries the bare number the client copies in the tap.
+    assert!(gift.contains("id=\"vipps\"") && gift.contains("data-belop=\"200\""));
     for c in [&org, &per] {
         let (st, _, _) = form(&app, &format!("/app/gave/{id}/sendt"), Some(c), "").await;
         assert_eq!(st, StatusCode::SEE_OTHER);
@@ -1323,7 +1326,7 @@ async fn look_follows_the_phone_unless_chosen(db: PgPool) {
         &app,
         "/app/innstillinger",
         Some(&me),
-        "utseende=dim&dager=30",
+        "utseende=kveld&dager=30",
     )
     .await;
     assert_eq!(
@@ -1331,14 +1334,17 @@ async fn look_follows_the_phone_unless_chosen(db: PgPool) {
         (StatusCode::SEE_OTHER, "/app/innstillinger?lagret=1")
     );
     let look = look.unwrap().split(';').next().unwrap().to_string();
-    assert_eq!(look, "pg_utseende=dim");
+    assert_eq!(look, "pg_utseende=kveld");
     let both = format!("{me}; {look}");
     let (_, home) = page(&app, "/app", Some(&both)).await;
-    assert!(home.contains("<body class=\"app farge-dim\">"));
+    assert!(home.contains("<body class=\"app farge-kveld\">"));
     assert!(
-        home.contains("content=\"#242933\">"),
+        home.contains("content=\"#191815\">"),
         "one theme-color, the dark one"
     );
+    // The retired dark default still means dark.
+    let (_, home) = page(&app, "/app", Some(&format!("{me}; pg_utseende=dim"))).await;
+    assert!(home.contains("<body class=\"app farge-kveld\">"));
     // Anything else falls back to following the phone.
     let (_, home) = page(&app, "/app", Some(&format!("{me}; pg_utseende=<x>"))).await;
     assert!(home.contains("<body class=\"app\">"));
