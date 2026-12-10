@@ -3,6 +3,7 @@
 // fetched here with the device cookie, so nothing personal passes the push service.
 // Browsers replace a worker only when these bytes change, not its headers: bump on a header fix.
 // v2: CSP with connect-src (v1 ran without it, so every fetch failed).
+// v3: notification text and offline page in the desk style.
 self.addEventListener("install", () => self.skipWaiting());
 self.addEventListener("activate", (e) => e.waitUntil(self.clients.claim()));
 
@@ -17,10 +18,10 @@ const OFFLINE = `<!doctype html><html lang="nb"><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>Uten nett</title><style>
 body{margin:0;min-height:100vh;display:grid;place-items:center;padding:24px;box-sizing:border-box;
-font:17px/1.45 system-ui,-apple-system,sans-serif;background:#e8e8e8;color:#333c4d;text-align:center}
-a{display:inline-block;margin-top:8px;padding:14px 28px;border-radius:14px;background:#66cc8a;color:#223d30;
+font:17px/1.45 system-ui,-apple-system,sans-serif;background:#f3efe6;color:#141311;text-align:center}
+a{display:inline-block;margin-top:8px;padding:14px 28px;border-radius:999px;background:#0f5c45;color:#fff;
 font-weight:700;text-decoration:none}
-@media (prefers-color-scheme:dark){body{background:#242933;color:#b2ccd6}a{background:#9fe88d;color:#091307}}
+@media (prefers-color-scheme:dark){body{background:#191815;color:#ece7dc}a{background:#7fd1ae;color:#0b2a20}}
 </style>
 <main><h1>Du er uten nett</h1><p>Siden kunne ikke lastes. Prøv igjen når du har dekning.</p>
 <a href="">Prøv igjen</a></main></html>`;
@@ -28,14 +29,16 @@ font-weight:700;text-decoration:none}
 self.addEventListener("push", (e) => {
   const giftId = e.data ? e.data.json().gift_id : null;
   e.waitUntil((async () => {
-    let title = "Gaven er åpnet! 🎁";
-    let body = "Trykk for å se den og sende pengene.";
+    // The app's own words (docs/DESIGN.md): who opened it, then the one thing to do.
+    const kr = (n) => `${Number(n).toLocaleString("nb-NO")} kr`;
+    let title = "Gaven din er åpnet";
+    let body = "Trykk for å sende pengene.";
     try {
       const g = await (await fetch(`/api/gifts/${giftId}`)).json();
-      title = `${g.recipient_label} har åpnet gaven! 🎁`;
+      title = `${g.recipient_label} har åpnet gaven`;
       body = g.givers > 1
-        ? `${g.total_nok} kr til sammen. Din del er ${g.my_amount_nok} kr. Trykk for å sende den.`
-        : `Trykk for å sende ${g.my_amount_nok} kr.`;
+        ? `Din del er ${kr(g.my_amount_nok)} av ${kr(g.total_nok)}. Trykk for å sende den.`
+        : `Trykk for å sende ${kr(g.my_amount_nok)}.`;
     } catch (_) { /* offline or signed out: the generic text will do */ }
     await self.registration.showNotification(title, {
       body, tag: giftId, icon: "/ikon-512.png?v=3", badge: "/ikon-512.png?v=3", data: { giftId },
