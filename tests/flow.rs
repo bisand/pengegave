@@ -1513,3 +1513,30 @@ async fn ios_app_token_from_cookie_gets_the_push(db: PgPool) {
     assert_eq!(rec.endpoints(), [format!("apns:{token}")]);
     assert_eq!(rec.0.lock().unwrap()[0].1, id);
 }
+
+#[sqlx::test]
+async fn failed_pages_are_pages(db: PgPool) {
+    let (app, _) = setup(db);
+    let (st, body) = page(&app, "/app/finnes-ikke", None).await;
+    assert_eq!(st, StatusCode::NOT_FOUND);
+    assert!(body.contains("Fant ikke siden") && body.contains("href=\"/app\""));
+    // A gift that is not this device's: a page with a way in, not the API's JSON.
+    let (st, body) = page(
+        &app,
+        "/app/gave/01a25f4d-d1f8-77c7-a92d-e25d4767d211/kort",
+        None,
+    )
+    .await;
+    assert!(
+        st.is_client_error() && body.contains("<h1 class=\"hode\">"),
+        "{st}"
+    );
+    // The API keeps answering in JSON.
+    let (st, body) = page(
+        &app,
+        "/api/gifts/01a25f4d-d1f8-77c7-a92d-e25d4767d211",
+        None,
+    )
+    .await;
+    assert!(st.is_client_error() && body.starts_with('{'), "{st} {body}");
+}
