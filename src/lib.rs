@@ -41,6 +41,8 @@ pub struct AppState {
     pub notifier: DynNotifier,
     /// Fed by [`listen`], so every replica sees every change.
     pub events: broadcast::Sender<StatusEvent>,
+    /// Set to true at shutdown: ends the open SSE streams so the process can exit.
+    pub shutdown: tokio::sync::watch::Sender<bool>,
     /// Public base URL put into QR codes, e.g. "https://pengegave.eu".
     pub base_url: String,
     pub mailer: DynMailer,
@@ -58,6 +60,7 @@ impl AppState {
             db,
             notifier,
             events,
+            shutdown: tokio::sync::watch::Sender::new(false),
             base_url: base_url.into(),
             mailer: std::sync::Arc::new(LogMailer),
             email_key: std::sync::Arc::from(&b"dev-only-email-key"[..]),

@@ -1014,5 +1014,9 @@ async fn gift_events(
             }
         }
     });
-    Ok(Sse::new(first.chain(changes)).keep_alive(KeepAlive::default()))
+    let mut down = s.shutdown.subscribe();
+    let stop = async move {
+        let _ = down.wait_for(|d| *d).await;
+    };
+    Ok(Sse::new(first.chain(changes.take_until(Box::pin(stop)))).keep_alive(KeepAlive::default()))
 }
