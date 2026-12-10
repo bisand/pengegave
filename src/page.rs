@@ -561,7 +561,7 @@ body:not(.app) .hint{color:inherit}
 .del-hode{display:flex;justify-content:space-between;align-items:baseline;margin:1.4em 0 .2em;font:600 .95rem/1.3 system-ui,sans-serif;color:var(--dempet)}
 .midt{text-align:center}
 .midt a{font-weight:600}
-.bunn{display:flex;justify-content:center;gap:28px;margin:28px 0 0;color:var(--dempet)}
+.bunn{display:flex;justify-content:center;gap:0 28px;flex-wrap:wrap;margin:28px 0 0;color:var(--dempet)}
 .bunn a{padding:12px 0;font-weight:600;text-decoration:none}
 /* "Ny gave": a labelled pill, never a bare plus (a plus alone means nothing to a first-time giver) */
 .app a.pluss{position:fixed;z-index:10;right:calc(20px + env(safe-area-inset-right));bottom:calc(20px + env(safe-area-inset-bottom));
@@ -659,7 +659,8 @@ body.fest::before{content:"";position:fixed;inset:0;background:rgba(10,8,20,.42)
 .skjema label{display:block;margin:14px 0;font-weight:600}
 .skjema input:not([type=radio]):not([type=checkbox]),.skjema textarea,.del input{display:block;width:100%;min-height:52px;margin-top:6px;padding:12px 14px;
  border:2px solid var(--kant);border-radius:14px;font:inherit;background:var(--lapp);color:var(--blekk)}
-::placeholder{color:var(--dempet);opacity:1}
+/* faint enough that nobody takes the example for something already typed */
+::placeholder{color:var(--dempet);opacity:.55}
 .skjema fieldset{border:0;padding:0;margin:18px 0}
 .skjema legend{font-weight:600;margin-bottom:8px}
 .valg{display:flex;flex-wrap:wrap;gap:8px}

@@ -500,12 +500,18 @@ async fn home(
             list.len()
         )
     };
+    // Without a login the gifts live in this browser only; the link is the way to keep them.
+    let login = if dev.signed_in {
+        ""
+    } else {
+        "<a href=\"/app/logg-inn\">Logg inn</a>"
+    };
     let main = format!(
         "<h1 class=\"hode\">{headline}</h1>{heroes}{}{}\
          <p id=\"push-status\" class=\"hint\" aria-live=\"polite\"></p>\
          <button id=\"push\" class=\"knapp sekundar\" hidden>Slå på varsler når gaver åpnes</button>\
          <a class=\"pluss\" href=\"/app/ny\"><span aria-hidden=\"true\">+</span>Ny gave</a>\
-         <nav class=\"bunn\"><a href=\"/app?vis=mottatt\">Gaver du har fått</a><a href=\"/app/innstillinger\">Innstillinger</a></nav>\
+         <nav class=\"bunn\"><a href=\"/app?vis=mottatt\">Gaver du har fått</a><a href=\"/app/innstillinger\">Innstillinger</a>{login}</nav>\
          <p class=\"konto midt\">{INFO_LINKS}</p>",
         section("Ikke åpnet ennå", &unopened),
         section("Sendt", &sent),
