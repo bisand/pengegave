@@ -64,6 +64,10 @@ spec:
           livenessProbe:
             httpGet: { path: /healthz, port: http }
             periodSeconds: 20
+          # Keep serving while Traefik drops the pod; SIGTERM closes the listener at once (else 502s).
+          lifecycle:
+            preStop:
+              sleep: { seconds: 5 }
           resources:
             requests: { memory: 32Mi, cpu: 25m }
             limits: { memory: 128Mi }
