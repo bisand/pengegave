@@ -133,7 +133,34 @@ pub fn app(state: AppState) -> Router {
         .merge(page::router(&limit))
         .merge(app::router(&limit, &login))
         .with_state(state)
+        .layer(axum::middleware::from_fn(error_pages))
         .layer(axum::middleware::map_response(security_headers))
+}
+
+/// A page that fails shows a page: outside `/api/`, an error that is not already HTML
+/// (the API's JSON, the rate limiter's text, an unknown address) becomes `page::error_page`.
+async fn error_pages(
+    req: axum::extract::Request,
+    next: axum::middleware::Next,
+) -> axum::response::Response {
+    use axum::http::header;
+    let api = req.uri().path().starts_with("/api/");
+    let res = next.run(req).await;
+    let status = res.status();
+    let html = res
+        .headers()
+        .get(header::CONTENT_TYPE)
+        .is_some_and(|v| v.as_bytes().starts_with(b"text/html"));
+    if api || html || !(status.is_client_error() || status.is_server_error()) {
+        return res;
+    }
+    let mut page = page::html(status, &page::error_page(status));
+    for name in [header::RETRY_AFTER, header::SET_COOKIE] {
+        for v in res.headers().get_all(&name) {
+            page.headers_mut().append(&name, v.clone());
+        }
+    }
+    page
 }
 
 /// Headers every response gets. Pages set their own CSP; anything else (SVG, JSON,

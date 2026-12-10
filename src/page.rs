@@ -226,6 +226,54 @@ fn render(tok: &str, g: &PublicGift, signed_in: bool) -> String {
     )
 }
 
+/// What a person sees when a page fails, instead of the API's JSON or an empty response
+/// (`lib.rs` swaps it in for every page that is not under `/api/`).
+pub(crate) fn error_page(status: StatusCode) -> String {
+    let (title, text, href, button) = match status {
+        StatusCode::NOT_FOUND => (
+            "Fant ikke siden",
+            "Lenken er feil, eller gaven er slettet.",
+            "/app",
+            "Til Pengegave",
+        ),
+        StatusCode::UNAUTHORIZED | StatusCode::FORBIDDEN => (
+            "Denne siden er ikke din",
+            "Den hører til en annen telefon eller konto. Logg inn med e-posten du brukte da du laget gaven.",
+            "/app/logg-inn",
+            "Logg inn",
+        ),
+        StatusCode::TOO_MANY_REQUESTS => (
+            "Vent litt",
+            "Det kom mange forespørsler herfra på kort tid. Prøv igjen om et øyeblikk.",
+            "",
+            "Prøv igjen",
+        ),
+        s if s.is_server_error() => (
+            "Noe gikk galt hos oss",
+            "Gavene dine ligger trygt. Prøv igjen om litt.",
+            "",
+            "Prøv igjen",
+        ),
+        _ => (
+            "Det gikk ikke",
+            "Gå tilbake og prøv en gang til.",
+            "/app",
+            "Til Pengegave",
+        ),
+    };
+    layout(
+        title,
+        "app",
+        &format!(
+            "<header class=\"topp\"><a class=\"tilbake\" href=\"/app\">Gavene dine</a></header>\
+             <div class=\"bunke en\" aria-hidden=\"true\"><span class=\"konv papir-kraft\">\
+             <span class=\"strimmel\"></span><span class=\"stempel\"></span></span></div>\
+             <h1 class=\"hode\">{title}</h1><p>{text}</p>\
+             <a class=\"knapp\" href=\"{href}\">{button}</a>"
+        ),
+    )
+}
+
 /// Someone else opened this gift: it is theirs now, and its contents stay with them.
 fn taken() -> String {
     layout(
