@@ -783,6 +783,35 @@ async fn email_login_joins_devices(db: PgPool) {
 }
 
 #[sqlx::test]
+async fn login_without_gifts_shows_settings(db: PgPool) {
+    let mail = Arc::new(Mailbox::default());
+    let mut state = AppState::new(db, Arc::new(Recorder::default()), "https://pengegave.eu");
+    state.mailer = mail.clone();
+    let app = app(state);
+
+    let (_, _, cookie) = form(&app, "/app/logg-inn", None, "email=ola@example.no").await;
+    let cookie = cookie.unwrap();
+    let me = cookie.split(';').next().unwrap();
+    assert!(
+        page(&app, "/app", Some(me))
+            .await
+            .1
+            .contains("Logg inn</a>")
+    );
+    let code = mail.last_code();
+    let (st, loc, _) = form(
+        &app,
+        "/app/logg-inn/kode",
+        Some(me),
+        &format!("code={code}"),
+    )
+    .await;
+    assert_eq!((st, loc.as_str()), (StatusCode::SEE_OTHER, "/app"));
+    let home = page(&app, "/app", Some(me)).await.1;
+    assert!(home.contains("/app/innstillinger") && !home.contains("Logg inn</a>"));
+}
+
+#[sqlx::test]
 async fn login_code_locks_after_five_tries(db: PgPool) {
     let mail = Arc::new(Mailbox::default());
     let mut state = AppState::new(db, Arc::new(Recorder::default()), "https://pengegave.eu");

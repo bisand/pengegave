@@ -429,7 +429,7 @@ async fn home(
     Query(q): Query<HomeQuery>,
 ) -> Result<Response, ApiError> {
     let Some(dev) = api::authenticate(&s, &headers).await? else {
-        return Ok(first_run());
+        return Ok(first_run(false));
     };
     match q.vis.as_str() {
         "arkiv" => {
@@ -475,7 +475,7 @@ async fn home(
     }
     let gifts = api::list(&s, &dev, api::Shelf::Active).await?;
     if gifts.is_empty() {
-        return Ok(first_run());
+        return Ok(first_run(dev.signed_in));
     }
     let (waiting_now, rest): (Vec<&GiftView>, Vec<&GiftView>) =
         gifts.iter().partition(|g| waiting(g));
@@ -520,20 +520,27 @@ async fn home(
 }
 
 /// No device or no gifts yet: what this is, and the two ways in.
-fn first_run() -> Response {
+fn first_run(signed_in: bool) -> Response {
+    let account = if signed_in {
+        "<a href=\"/app/innstillinger\">Innstillinger</a>"
+    } else {
+        "<a href=\"/app/logg-inn\">Logg inn</a>"
+    };
     shell(
         "Pengegave",
         "",
         "",
-        "<div class=\"bunke\" aria-hidden=\"true\"><span class=\"konv papir-kraft\"><span class=\"strimmel\"></span></span>\
+        &format!(
+            "<div class=\"bunke\" aria-hidden=\"true\"><span class=\"konv papir-kraft\"><span class=\"strimmel\"></span></span>\
          <span class=\"konv papir-klassisk\"><span class=\"strimmel\"></span><span class=\"stempel\"></span></span></div>\
          <h1 class=\"hode\">Gi penger som en gave, ikke en overføring</h1>\
          <p>Lag et kort med QR-kode og pakk det inn. Når det skannes får du beskjed, \
          og sender pengene selv i Vipps.</p>\
          <a class=\"knapp\" href=\"/app/ny\">Lag din første gave</a>\
          <p class=\"midt\"><a href=\"/app/skann\">Har du fått et kort? Skann det</a></p>\
-         <nav class=\"bunn\"><a href=\"/app/logg-inn\">Logg inn</a><a href=\"/om\">Slik virker det</a></nav>\
-         <p class=\"konto midt\"><a href=\"/personvern\">Personvern</a> · <a href=\"/hjelp\">Hjelp</a></p>",
+         <nav class=\"bunn\">{account}<a href=\"/om\">Slik virker det</a></nav>\
+         <p class=\"konto midt\"><a href=\"/personvern\">Personvern</a> · <a href=\"/hjelp\">Hjelp</a></p>"
+        ),
         "",
     )
 }
