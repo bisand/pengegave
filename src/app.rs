@@ -487,7 +487,7 @@ async fn home(
         "<h1 class=\"hode\">{headline}</h1>{heroes}{}{}\
          <p id=\"push-status\" class=\"hint\" aria-live=\"polite\"></p>\
          <button id=\"push\" class=\"knapp sekundar\" hidden>Slå på varsler når gaver åpnes</button>\
-         <a class=\"pluss\" href=\"/app/ny\" aria-label=\"Ny gave\">+</a>\
+         <a class=\"pluss\" href=\"/app/ny\"><span aria-hidden=\"true\">+</span>Ny gave</a>\
          <nav class=\"bunn\"><a href=\"/app?vis=mottatt\">Gaver du har fått</a><a href=\"/app/innstillinger\">Innstillinger</a></nav>\
          <p class=\"konto midt\">{INFO_LINKS}</p>",
         section("Ikke åpnet ennå", &unopened),

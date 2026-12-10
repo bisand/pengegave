@@ -541,9 +541,11 @@ body:not(.app) .hint{color:inherit}
 .midt a{font-weight:600}
 .bunn{display:flex;justify-content:center;gap:28px;margin:28px 0 0;color:var(--dempet)}
 .bunn a{padding:12px 0;font-weight:600;text-decoration:none}
+/* "Ny gave": a labelled pill, never a bare plus (a plus alone means nothing to a first-time giver) */
 .app a.pluss{position:fixed;z-index:10;right:calc(20px + env(safe-area-inset-right));bottom:calc(20px + env(safe-area-inset-bottom));
- width:56px;height:56px;border-radius:50%;display:grid;place-items:center;background:var(--blekk);color:var(--papp);
- font:300 2.2rem/1 system-ui,sans-serif;text-decoration:none;box-shadow:0 6px 18px rgba(0,0,0,.25)}
+ display:inline-flex;align-items:center;gap:8px;height:56px;padding:0 22px 0 16px;border-radius:999px;background:var(--blekk);color:var(--papp);
+ font-weight:700;text-decoration:none;box-shadow:0 6px 18px rgba(0,0,0,.25)}
+.pluss span{font:300 2rem/1 system-ui,sans-serif;margin-top:-3px}
 .app main{padding-bottom:110px}
 .rader{list-style:none;margin:0 0 20px;padding:0}
 .rader li{border-bottom:1px solid var(--kant)}
