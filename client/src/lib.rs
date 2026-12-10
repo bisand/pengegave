@@ -4,8 +4,10 @@
 //! of a waiting gift once with haptics (`haptics`), registers `/sw.js` and wires the `#push` button: ask for permission inside the
 //! tap (Safari requires a user gesture), subscribe with the server's VAPID key and
 //! hand the subscription to `PUT /api/devices/me/push` (the device cookie authenticates).
+//! `duo` lets an iPhone Duo open a waiting gift by unfolding the phone.
 //! `net` gives feedback on slow and lost connections, on the giver app and the gift page.
 
+mod duo;
 mod haptics;
 mod net;
 
@@ -29,6 +31,7 @@ fn wire_page() {
     preview();
     code_field();
     haptics::opening();
+    duo::flip();
     push();
 }
 

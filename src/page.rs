@@ -481,8 +481,9 @@ const BASE_CSS: &str = r#"
 *{box-sizing:border-box}
 html,body{margin:0;min-height:100%}
 /* rem, not px: the reader's own text size setting is honoured */
+/* the plain colour under the gradient is what Safari paints behind its own bars */
 body{min-height:100vh;font:1.0625rem/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;color:var(--fg);
- background:radial-gradient(circle at 50% 30%,color-mix(in srgb,var(--bg) 82%,#fff) 0,var(--bg) 70%);overflow-x:hidden}
+ background:radial-gradient(circle at 50% 30%,color-mix(in srgb,var(--bg) 82%,#fff) 0,var(--bg) 70%) var(--bg);overflow-x:hidden}
 main{max-width:420px;margin:0 auto;padding:32px 20px 48px;text-align:center}
 h1{font:600 2rem/1.15 "Fraunces 72pt Soft",Georgia,serif;margin:.2em 0 .4em}
 .motiv{display:block;margin:0 auto;width:80px;height:80px}
@@ -582,6 +583,9 @@ blockquote{margin:0;padding:12px 16px;border-radius:10px;background:#f3f0ea;font
  font:inherit;font-weight:700;text-decoration:none;cursor:pointer;animation:opp .8s ease-out 2.6s both}
 .ferdig.stor{display:block;width:100%;max-width:320px;margin:8px auto 0;animation:none;text-align:center}
 .ferdig:active{transform:scale(.98)}
+.brett .ferdig{opacity:.85}
+.brett .gave{cursor:default}
+.brett .lenke{display:block;width:max-content;margin:14px auto 0;padding:10px;color:inherit;opacity:.8}
 
 /* giver app: docs/DESIGN.md */
 /* Colours come from the chosen theme: design::theme_css(). */
@@ -760,6 +764,13 @@ body.laster::before{content:"";position:fixed;z-index:20;top:0;left:0;right:0;he
  text-align:center;box-shadow:0 8px 24px rgba(0,0,0,.25);animation:pop .25s ease-out}
 #nett[hidden]{display:none}
 
+/* short screens (a folding phone, closed or open): the wrapped gift and its button fit without scrolling */
+@media (max-height:620px){
+body:not(.app) main{padding-top:12px;padding-bottom:16px}
+main>.motiv{width:48px;height:48px}
+.scene{height:170px}
+.scene .gave{transform:scale(.72);transform-origin:50% 100%}
+}
 @media (prefers-reduced-motion:reduce){
  *,*::before,*::after{animation-duration:1ms!important;animation-delay:0s!important;animation-iteration-count:1!important}
  .konfetti,.lys,.straler,.stjerner{display:none}
