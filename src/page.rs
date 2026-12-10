@@ -765,7 +765,7 @@ body.laster::before{content:"";position:fixed;z-index:20;top:0;left:0;right:0;he
 #nett[hidden]{display:none}
 
 /* short screens (a folding phone, closed or open): the wrapped gift and its button fit without scrolling */
-@media (max-height:620px){
+@media (max-height:700px){
 body:not(.app) main{padding-top:12px;padding-bottom:16px}
 main>.motiv{width:48px;height:48px}
 .scene{height:170px}
