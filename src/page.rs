@@ -549,8 +549,16 @@ body:not(.app) .hint{color:inherit}
 .app main{padding-bottom:110px}
 .rader{list-style:none;margin:0 0 20px;padding:0}
 .rader li{border-bottom:1px solid var(--kant)}
-.rader a{display:block;padding:14px 0;font-weight:600;text-decoration:none}
-.rader a::after{content:"›";float:right;color:var(--dempet)}
+.rader a{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:14px 0;font-weight:600;text-decoration:none}
+.rader a::after{content:"›";color:var(--dempet)}
+.rader small{display:block;font-weight:400;color:var(--dempet);font-size:.9rem}
+.rader form{display:flex;justify-content:space-between;align-items:center;padding:4px 0;font-weight:600}
+.rader .lenke{padding:10px 0}
+.skjema .del-hode{margin-top:1.6em}
+.skjema details{margin:10px 0 0;padding:10px 16px}
+.skjema details .valg{margin-top:10px}
+details.stille{margin-top:28px;background:transparent;padding:0}
+details.stille summary{color:var(--dempet)}
 
 /* the envelope: cream paper, the gift's wrapping as its strip, a dashed stamp.
    One shape on every screen: the list row, the waiting gift, the gift page, the first run. */

@@ -1001,48 +1001,73 @@ async fn settings_page(s: &AppState, dev: &Device, notice: &str) -> ApiResult<Re
         .await?
         .map(|d| d.to_string())
         .unwrap_or_default();
-    // daisyUI's own names, capitalised: "Emerald", "Dim".
+    // Three choices up front: the phone's, light, dark. The other daisyUI themes fold away.
+    let main_looks = choices(
+        "utseende",
+        &[
+            ("auto", "Som telefonen"),
+            (design::LIGHT, "Lys"),
+            (design::DARK, "Mørk"),
+        ],
+        look(),
+        "farge-",
+    );
     let names: Vec<String> = design::THEMES
         .iter()
         .map(|t| t.key[..1].to_uppercase() + &t.key[1..])
         .collect();
-    let mut themes = vec![("auto", "Som telefonen")];
-    themes.extend(
-        design::THEMES
-            .iter()
-            .zip(&names)
-            .map(|(t, n)| (t.key, n.as_str())),
-    );
-    let looks = choices("utseende", &themes, look(), "farge-");
+    let others: Vec<(&str, &str)> = design::THEMES
+        .iter()
+        .zip(&names)
+        .filter(|(t, _)| t.key != design::LIGHT && t.key != design::DARK)
+        .map(|(t, n)| (t.key, n.as_str()))
+        .collect();
+    let other_chosen = others.iter().any(|o| o.0 == look());
+    let other_looks = choices_unchecked("utseende", &others, look(), "farge-");
+    let account = if dev.signed_in {
+        "<li><form method=\"post\" action=\"/app/logg-ut\"><span>Logget inn</span>\
+         <button class=\"lenke\">Logg ut</button></form></li>"
+    } else {
+        "<li><a href=\"/app/logg-inn\"><span>Logg inn<small>Se gavene dine på alle enhetene dine</small></span></a></li>"
+    };
     Ok(page(
         "Innstillinger",
         &format!(
             "<h1>Innstillinger</h1>{notice}\
+             <h2 class=\"del-hode\">Gaver</h2>\
              <ul class=\"rader\"><li><a href=\"/app?vis=arkiv\">Arkivet</a></li>\
              <li><a href=\"/app?vis=avbrutt\">Avbrutte gaver</a></li>\
              <li><a href=\"/app?vis=mottatt\">Gaver du har fått</a></li></ul>\
-             {account}\
+             <h2 class=\"del-hode\">Konto</h2><ul class=\"rader\">{account}</ul>\
              <form class=\"skjema\" method=\"post\" action=\"/app/innstillinger\">\
-             <fieldset><legend>Fargetema</legend><div class=\"valg\">{looks}</div></fieldset>\
-             <label for=\"dager\">Flytt gaver til arkivet automatisk, så mange dager etter at pengene er sendt</label>\
+             <h2 class=\"del-hode\">Utseende</h2>\
+             <div class=\"valg\">{main_looks}</div>\
+             <details{open}><summary>Flere farger</summary><div class=\"valg\">{other_looks}</div></details>\
+             <h2 class=\"del-hode\">Arkivering</h2>\
+             <label for=\"dager\">Flytt gaver til arkivet av seg selv, så mange dager etter at pengene er sendt</label>\
              <input id=\"dager\" name=\"dager\" type=\"number\" inputmode=\"numeric\" min=\"1\" max=\"3650\" value=\"{days}\">\
              <p class=\"hint\">La feltet stå tomt for å arkivere selv. Arkiverte gaver beholdes til du sletter dem.</p>\
              <button class=\"knapp\">Lagre</button></form>\
-             <details><summary>Slett kontoen</summary>\
+             <details class=\"stille\"><summary>Slett kontoen</summary>\
              <p>Alle gavene dine slettes, også andelene andre har gitt i spleiser du har startet, \
              og det du har gitt i andres spleiser. Alle enheter som er logget inn på kontoen, logges ut. \
              Det kan ikke angres.</p>\
              <form method=\"post\" action=\"/app/slett-konto\">\
              <button class=\"knapp fare\">Slett kontoen og alle gavene</button></form></details>\
-             <p class=\"konto\">{INFO_LINKS}</p>",
-            account = if dev.signed_in {
-                "<form class=\"konto\" method=\"post\" action=\"/app/logg-ut\">Logget inn · \
-                 <button class=\"lenke\">Logg ut</button></form>"
-            } else {
-                "<p class=\"konto\"><a href=\"/app/logg-inn\">Logg inn</a> for å se gavene dine på alle enhetene dine.</p>"
-            },
+             <p class=\"konto midt\">{INFO_LINKS}</p>",
+            open = if other_chosen { " open" } else { "" },
         ),
     ))
+}
+
+/// Like [`choices`], but nothing is checked unless `chosen` is in the list: the second
+/// group of one radio name.
+fn choices_unchecked(name: &str, options: &[(&str, &str)], chosen: &str, swatch: &str) -> String {
+    if options.iter().any(|o| o.0 == chosen) {
+        choices(name, options, chosen, swatch)
+    } else {
+        choices(name, options, chosen, swatch).replace(" checked", "")
+    }
 }
 
 async fn save_settings(
