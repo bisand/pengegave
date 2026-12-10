@@ -80,11 +80,16 @@ Radii follow hierarchy, not one value: 20px for the gift tag and the home header
 
 ## The unwrapping
 
-The recipient page is the show, in CSS only. Waiting: the box hops now and then, stars
-twinkle. Opened, one sequence of about four seconds: the box shakes harder and harder and
-squashes, the lid spins off, light and rotating rays pour out, confetti fountains up in two
-waves and rains over the whole screen, the card rises out of the box with a gold glint and
-the amount pops. `prefers-reduced-motion` skips all of it and shows the card at once.
+The recipient page is the show, in CSS only, on the occasion's colour. Waiting: "En gave
+til" and the name, the box hops now and then, stars twinkle, and below it a real button,
+"Åpne gaven": the box is tappable too, but nobody should have to guess that. Opened, one
+sequence of about four seconds: the box shakes harder and harder and squashes, the lid
+spins off, light and rotating rays pour out, confetti fountains up in two waves and rains
+over the whole screen, and the card rises out of the box with a gold glint and the amount
+pops. The card is the app's envelope: cream, the gift's paper as its strip, the
+occasion's motif as the stamp, then name, amount, sender, greeting and one line on what
+happens next ("Giveren har fått beskjed og sender pengene i Vipps", later "Pengene er
+sendt"). `prefers-reduced-motion` skips all of it and shows the card at once.
 
 ## Layout
 

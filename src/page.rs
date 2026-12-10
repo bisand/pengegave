@@ -164,14 +164,18 @@ fn render(tok: &str, g: &PublicGift, signed_in: bool) -> String {
     let main = if g.status == "created" {
         if g.locked_until().is_some() {
             format!(
-                "{motif}<h1>Til {to}</h1><div class=\"scene\"><span class=\"gave\">{boks}</span></div>\
+                "{motif}<p class=\"til\">En gave til</p><h1>{to}</h1>\
+                 <div class=\"scene\"><span class=\"gave\">{boks}</span></div>\
                  <p class=\"hint\">Denne gaven kan ikke åpnes ennå. Kom tilbake senere!</p>"
             )
         } else {
+            // The box is a button, and so is the button: nobody should have to guess
+            // that a picture can be tapped.
             format!(
-                "{motif}<h1>Til {to}</h1><form method=\"post\" action=\"/g/{tok}/open\">\
-                 <div class=\"scene\">{STARS}<button class=\"gave vent\" aria-label=\"Åpne gaven\">{boks}</button></div>\
-                 </form><p class=\"hint\">Trykk på gaven for å åpne den</p>",
+                "{motif}<p class=\"til\">En gave til</p><h1>{to}</h1>\
+                 <form method=\"post\" action=\"/g/{tok}/open\">\
+                 <div class=\"scene\">{STARS}<button class=\"gave vent\" aria-label=\"Åpne gaven\" tabindex=\"-1\">{boks}</button></div>\
+                 <button class=\"ferdig stor\">Åpne gaven</button></form>",
                 tok = esc(tok),
             )
         }
@@ -186,16 +190,18 @@ fn render(tok: &str, g: &PublicGift, signed_in: bool) -> String {
             .as_deref()
             .map(|m| format!("<blockquote>{}</blockquote>", esc(m)))
             .unwrap_or_default();
+        // What happens next: the money is not here yet, and the recipient should know why.
         let sent = if g.status == "sent" {
-            "<p class=\"sendt\">Pengene er sendt 🎉</p>"
+            "<p class=\"sendt ja\">Pengene er sendt</p>"
         } else {
-            ""
+            "<p class=\"sendt\">Giveren har fått beskjed og sender pengene i Vipps.</p>"
         };
         let confetti = "<span></span>".repeat(CONFETTI);
         format!(
             "<div class=\"scene apnet\" aria-hidden=\"true\"><span class=\"straler\"></span><span class=\"lys\"></span>\
              <span class=\"gave\">{boks}</span><span class=\"konfetti\">{confetti}</span></div>\
-             <section class=\"kort\">{motif}<h1>Til {to}</h1>\
+             <section class=\"kort\"><span class=\"strimmel\"></span><span class=\"stempel\">{motif}</span>\
+             <p class=\"til\">Til</p><h1>{to}</h1>\
              <p class=\"belop\">{amount}</p>{from}{message}{sent}</section>\
              <a class=\"ferdig\" href=\"/app?vis=mottatt\">Ferdig</a>{keep}\
              <audio src=\"/lyd/apne.wav\" autoplay></audio>",
@@ -219,6 +225,7 @@ fn taken() -> String {
         "Gaven er allerede åpnet",
         "tema-annet papir-klassisk",
         "<header class=\"topp\"><a class=\"tilbake\" href=\"/app\">Gavene dine</a></header>\
+<div class=\"bunke en\" aria-hidden=\"true\"><span class=\"konv\"><span class=\"strimmel\"></span><span class=\"stempel\"></span></span></div>\
          <h1>Gaven er allerede åpnet</h1><p class=\"hint\">Bare den som åpnet gaven, kan se den. \
          Åpnet du den selv i en annen nettleser eller på en annen telefon? Logg inn med samme \
          e-post begge steder, så finner du den under Mottatt.</p>",
@@ -229,7 +236,9 @@ fn not_found() -> String {
     layout(
         "Fant ikke gaven",
         "tema-annet papir-klassisk",
-        "<h1>Fant ikke gaven</h1><p class=\"hint\">Lenken er feil, eller gaven er trukket tilbake.</p>",
+        "<div class=\"bunke en\" aria-hidden=\"true\"><span class=\"konv\"><span class=\"strimmel\"></span><span class=\"stempel\"></span></span></div>\
+         <h1>Fant ikke gaven</h1><p class=\"hint\">Lenken er feil, eller gaven er trukket tilbake.</p>\
+         <a class=\"ferdig stor\" href=\"/app\">Til Pengegave</a>",
     )
 }
 
@@ -488,23 +497,36 @@ a:focus-visible,button:focus-visible,input:focus-visible,textarea:focus-visible,
  90%{opacity:1}
  100%{transform:translate(var(--x),95vh) rotate(var(--r)) rotateX(calc(var(--r)*3));opacity:0}}
 
-.kort{position:relative;margin:-70px auto 0;padding:22px 20px 24px;border-radius:18px;background:#fffdf8;color:#1a1230;overflow:hidden;
+/* the card out of the box is the app's envelope: cream, the gift's paper as its strip,
+   the occasion's motif as the stamp (docs/DESIGN.md) */
+body:not(.app) main>.til{margin:0;font-size:1.05rem;color:inherit;opacity:.85}
+.kort{position:relative;margin:-70px auto 0;padding:30px 20px 22px;border-radius:8px;background:#fffdf8;color:#1a1230;overflow:hidden;text-align:left;
  box-shadow:0 20px 50px rgba(0,0,0,.3);animation:opp 1s cubic-bezier(.2,1.5,.4,1) 1.3s both}
 @keyframes opp{from{transform:translateY(90px) scale(.5);opacity:0}to{transform:none;opacity:1}}
 .kort::after{content:"";position:absolute;inset:0;pointer-events:none;
  background:linear-gradient(110deg,transparent 42%,rgba(242,193,78,.4) 50%,transparent 58%) 120% 0/250% 100% no-repeat;animation:glans 1.2s ease-out 2.3s both}
 @keyframes glans{to{background-position:-20% 0}}
-.kort h1{font-size:1.2rem;font-weight:400;color:#5d5870;margin:0}
-.belop{font:600 3.2rem/1.1 "Fraunces 72pt Soft",Georgia,serif;font-variant-numeric:lining-nums;margin:.1em 0 .15em;animation:pop .5s ease-out 2.1s both}
+.kort .strimmel{height:12px;border-radius:0}
+.kort .stempel{top:24px;right:16px;width:58px;height:66px;display:grid;place-items:center;background:var(--bg);border-color:rgba(26,18,48,.35)}
+.kort .motiv{width:44px;height:44px;margin:0}
+.kort .til{color:#5d5870;opacity:1}
+.kort h1{font-size:1.7rem;margin:0;padding-right:70px;color:#1a1230}
+.belop{font:600 3.2rem/1.1 "Fraunces 72pt Soft",Georgia,serif;font-variant-numeric:lining-nums;margin:.25em 0 .1em;animation:pop .5s ease-out 2.1s both}
 @keyframes pop{0%{transform:scale(.6);opacity:0}70%{transform:scale(1.12)}100%{transform:none;opacity:1}}
-.fra{font-size:1.15rem;margin:.2em 0 .8em}
-blockquote{margin:0;padding:12px 16px;border-radius:12px;background:#f3f0ea;font-style:italic;white-space:pre-line}
-.sendt{margin:1em 0 0;font-weight:600}
+.kort .belop{transform-origin:0 50%}
+.fra{font-size:1.1rem;font-style:italic;margin:0 0 .8em;color:#5d5870}
+blockquote{margin:0;padding:12px 16px;border-radius:10px;background:#f3f0ea;font-style:italic;white-space:pre-line}
+.sendt{position:relative;margin:16px 0 0;padding:14px 0 0 24px;border-top:1px solid rgba(26,18,48,.14);font-size:.95rem;color:#5d5870}
+.sendt::before{content:"";position:absolute;left:2px;top:20px;width:10px;height:10px;border-radius:50%;border:2px solid #8a8696;box-sizing:border-box}
+.sendt.ja{color:#0f5c45;font-weight:700}
+.sendt.ja::before{background:#0f5c45;border-color:#0f5c45}
 .behold{max-width:340px;margin:18px auto 0;font-size:.95rem;animation:opp .8s ease-out 2.8s both}
 .behold a{color:inherit;font-weight:600}
 .app .behold{animation:none;max-width:none;margin:0 0 12px}
-.ferdig{display:inline-block;min-height:48px;margin-top:22px;padding:12px 36px;border-radius:14px;background:var(--fg);color:var(--bg);
- font-weight:700;text-decoration:none;animation:opp .8s ease-out 2.6s both}
+.ferdig{display:inline-block;min-height:52px;margin-top:22px;padding:14px 40px;border:0;border-radius:999px;background:var(--fg);color:var(--bg);
+ font:inherit;font-weight:700;text-decoration:none;cursor:pointer;animation:opp .8s ease-out 2.6s both}
+.ferdig.stor{display:block;width:100%;max-width:320px;margin:8px auto 0;animation:none;text-align:center}
+.ferdig:active{transform:scale(.98)}
 
 /* giver app: docs/DESIGN.md */
 /* Colours come from the chosen theme: design::theme_css(). */

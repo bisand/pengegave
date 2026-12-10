@@ -415,7 +415,10 @@ async fn recipient_page_opens_with_a_form_post(db: PgPool) {
     let (st, body) = send(&app, get(format!("/g/{tok}"))).await;
     let page = String::from_utf8(body).unwrap();
     assert_eq!(st, StatusCode::OK);
-    assert!(page.contains("Til &lt;Kari&gt;"), "escaped: {page}");
+    assert!(
+        page.contains("<h1>&lt;Kari&gt;</h1>") && !page.contains("<Kari>"),
+        "escaped: {page}"
+    );
     assert!(page.contains("papir-stripete"));
     // The client adds feedback on bad networks, so the page must be allowed to load it.
     assert!(page.contains("src=\"/boot.js\""));
