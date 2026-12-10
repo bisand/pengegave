@@ -304,7 +304,7 @@ async fn motif(Path(file): Path<String>) -> Response {
         .into_response()
 }
 
-const CONFETTI: usize = 64;
+pub(crate) const CONFETTI: usize = 64;
 
 static CSS: LazyLock<String> = LazyLock::new(|| {
     let colors = [
@@ -512,7 +512,7 @@ blockquote{margin:0;padding:12px 16px;border-radius:12px;background:#f3f0ea;font
 body.app{background:var(--papp);color:var(--blekk);
  padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left)}
 .app main{max-width:480px;padding:8px 20px 56px;text-align:left}
-.app h1,.app h2,.sum,.merke,.rad-tekst strong{font-family:"Fraunces 72pt Soft",Georgia,serif}
+.app h1,.app h2,.sum,.merke{font-family:"Fraunces 72pt Soft",Georgia,serif}
 .app h1{font-size:2.1rem;font-weight:600;line-height:1.1;margin:.25em 0 .5em}
 .app h2{font-size:1.4rem;font-weight:600;margin:1.6em 0 .4em}
 .app a{color:inherit}
@@ -523,74 +523,94 @@ body:not(.app) .hint{color:inherit}
 .merke{font-weight:600;font-size:1.35rem}
 .skann{margin-left:auto;display:inline-flex;align-items:center;min-height:48px;padding:0 4px;font-weight:600;text-decoration:none}
 
-/* the home header: a night-coloured box lid seen from above, one gold ribbon across it.
-   One ribbon, never a cross: a cross on a coloured field reads as a flag. */
-.pakkehode{position:relative;margin:4px 0 20px;padding:30px 84px 28px 22px;border-radius:20px;background:var(--natt);color:var(--pa-natt);overflow:hidden}
-.pakkehode::before{content:"";position:absolute;top:0;bottom:0;right:40px;width:14px;background:var(--sol)}
-.pakkehode .sloyfe{left:auto;right:9px;bottom:auto;top:50%;width:76px;height:36px;margin:-22px 0 0;color:var(--sol)}
-.pakkehode h1{margin:0}
-.pakkehode p{margin:.35em 0 0;font-weight:600}
 .tilbake{display:inline-flex;align-items:center;gap:6px;min-height:48px;padding:0 4px;font-weight:600;text-decoration:none;color:inherit}
 .tilbake::before{content:"";width:10px;height:10px;border:solid currentColor;border-width:0 0 2.5px 2.5px;transform:rotate(45deg);margin-right:2px}
 
-.knapp{display:block;width:100%;min-height:52px;margin:10px 0;padding:14px 18px;border:0;border-radius:14px;
+.knapp{display:block;width:100%;min-height:52px;margin:10px 0;padding:14px 18px;border:0;border-radius:999px;
  background:var(--band);color:var(--knapptekst);font:inherit;font-weight:700;text-align:center;text-decoration:none;cursor:pointer}
 .app a.knapp{color:var(--knapptekst)}
-.knapp.sekundar,.app a.knapp.sekundar{background:var(--lapp);color:var(--blekk);box-shadow:inset 0 0 0 2px var(--kant)}
+.knapp.sekundar,.app a.knapp.sekundar{background:transparent;color:var(--blekk);box-shadow:inset 0 0 0 2px var(--kant)}
 .knapp.fare,.feil{background:var(--fare);color:var(--pa-fare)}
 .knapp:active{transform:scale(.98)}
 [hidden]{display:none!important}
 
-/* the gift tag on the gift's own paper */
-.lapp{position:relative;padding:28px 18px 22px;border-radius:20px;background:var(--papir);overflow:hidden}
-.lapp::before{content:"";position:absolute;top:0;bottom:0;right:44px;width:22px;background:var(--band);opacity:.95}
-.lapp-kort{position:relative;max-width:78%;padding:16px 18px 14px 34px;border-radius:6px 14px 14px 6px;
- background:#fffdf9;color:#1a1230;box-shadow:0 8px 20px rgba(26,18,48,.3)}
-.lapp-kort::before{content:"";position:absolute;left:12px;top:50%;width:10px;height:10px;margin-top:-5px;border-radius:50%;
- background:var(--papp);box-shadow:inset 0 0 0 2px rgba(0,0,0,.25)}
-.lapp-kort h1{margin:0;font-size:1.8rem;color:#1a1230}
-.lapp-kort p{margin:.15em 0 0;color:#5d5870;font-family:"Fraunces 72pt Soft",Georgia,serif;font-style:italic;font-size:1.1rem}
+/* the desk (docs/DESIGN.md): the headline says what needs you */
+.hode{font-size:2.2rem;margin:.3em 0 .5em}
+.del-hode{display:flex;justify-content:space-between;align-items:baseline;margin:1.4em 0 .2em;font:600 .95rem/1.3 system-ui,sans-serif;color:var(--dempet)}
+.midt{text-align:center}
+.midt a{font-weight:600}
+.bunn{display:flex;justify-content:center;gap:28px;margin:28px 0 0;color:var(--dempet)}
+.bunn a{padding:12px 0;font-weight:600;text-decoration:none}
+.app a.pluss{position:fixed;z-index:10;right:calc(20px + env(safe-area-inset-right));bottom:calc(20px + env(safe-area-inset-bottom));
+ width:56px;height:56px;border-radius:50%;display:grid;place-items:center;background:var(--blekk);color:var(--papp);
+ font:300 2.2rem/1 system-ui,sans-serif;text-decoration:none;box-shadow:0 6px 18px rgba(0,0,0,.25)}
+.app main{padding-bottom:110px}
+.rader{list-style:none;margin:0 0 20px;padding:0}
+.rader li{border-bottom:1px solid var(--kant)}
+.rader a{display:block;padding:14px 0;font-weight:600;text-decoration:none}
+.rader a::after{content:"›";float:right;color:var(--dempet)}
 
-.status{display:inline-flex;align-items:center;gap:8px;margin:20px 0 4px;padding:6px 14px;border-radius:999px;
- background:var(--lapp);font-weight:600;font-size:.95rem}
-.status::before{content:"";width:9px;height:9px;border-radius:50%;background:var(--dempet)}
-.status.venter{background:var(--sol);color:var(--pa-sol)}
-.status.ferdig{background:var(--gronn);color:var(--pa-gronn)}
-.status.venter::before,.status.ferdig::before{background:currentColor}
-.sum{margin:.1em 0 0;font-size:3rem;font-weight:600;line-height:1.1;font-variant-numeric:lining-nums tabular-nums}
-.sum+.dempet{margin-top:.2em}
+/* the envelope: cream paper, the gift's wrapping as its strip, a dashed stamp.
+   One shape on every screen: the list row, the waiting gift, the gift page, the first run. */
+.konv{position:relative;display:flex;align-items:center;gap:14px;min-height:64px;margin:0 0 8px;padding:14px 14px 12px;
+ border-radius:6px;background:#fffdf8;color:#1a1230;text-decoration:none;border:1px solid rgba(26,18,48,.14);
+ box-shadow:0 1px 2px rgba(26,18,48,.08)}
+.strimmel{position:absolute;left:0;right:0;top:0;height:7px;border-radius:5px 5px 0 0;background:var(--papir)}
+.stempel{position:absolute;right:14px;top:16px;width:26px;height:30px;border:1.5px dashed rgba(26,18,48,.4);border-radius:2px}
+.konv-tekst{flex:1;min-width:0}
+.konv-tekst strong{display:block;font:600 1.2rem/1.2 "Fraunces 72pt Soft",Georgia,serif}
+.konv-tekst small{display:block;color:#5d5870;font-size:.9rem}
+.rad-belop{font-weight:700;font-variant-numeric:tabular-nums;white-space:nowrap;font-family:"Fraunces 72pt Soft",Georgia,serif;font-size:1.1rem}
+.liste{list-style:none;padding:0;margin:4px 0 0}
+.konv.hel,.konv.stor{display:block;padding:24px 18px 18px}
+.konv.hel .strimmel,.konv.stor .strimmel{height:10px}
+.konv.hel small,.til{display:block;margin:0;color:#5d5870;font-size:.9rem}
+.konv.hel strong,.konv.stor h1{display:block;margin:0;font:600 1.6rem/1.15 "Fraunces 72pt Soft",Georgia,serif;color:#1a1230}
+.konv.hel em{display:block;margin:2px 0 0;font-style:normal;font-weight:700;color:#7a4b00}
+/* the paper classes set --band (the ribbon); the envelope is always ink on cream, so its button is always the green */
+.konv.hel .knapp{margin:14px 0 0;background:#0f5c45;color:#fff}
+.konv .fra{margin:.2em 0 0;color:#5d5870;font-size:1rem;font-style:italic}
+.sum{margin:.4em 0 0;font-size:2.8rem;font-weight:600;line-height:1.05;font-variant-numeric:lining-nums tabular-nums;color:#1a1230}
+.konv .dempet{color:#5d5870;margin:.2em 0 0}
+.bunke{position:relative;height:150px;margin:8px 0 4px}
+.bunke .konv{position:absolute;left:12%;top:36px;width:66%;height:90px;transform:rotate(-6deg);margin:0}
+.bunke .konv+.konv{left:22%;top:20px;transform:rotate(4deg)}
 
+/* the timeline: where the gift is */
+.tidslinje{list-style:none;margin:22px 0 6px;padding:0}
+.tidslinje li{position:relative;padding:0 0 18px 28px;color:var(--dempet)}
+.tidslinje li::before{content:"";position:absolute;left:3px;top:6px;width:10px;height:10px;border-radius:50%;border:2px solid var(--kant);box-sizing:border-box}
+.tidslinje li:not(:last-child)::after{content:"";position:absolute;left:7px;top:18px;bottom:2px;width:2px;background:var(--kant)}
+.tidslinje li.na{color:var(--blekk);font-weight:600}
+.tidslinje li.na::before{background:var(--band);border-color:var(--band)}
+
+/* the opened gift waiting for its giver: the whole page wears the paper */
+body.fest{background:var(--papir);--blekk:#fff;--dempet:rgba(255,255,255,.82);--kant:rgba(255,255,255,.7);--band:#fff;--knapptekst:#1a1230}
+body.fest::before{content:"";position:fixed;inset:0;background:rgba(10,8,20,.42);pointer-events:none}
+.fest main{position:relative;z-index:1}
+.fest .konv.stor{margin-top:8px;box-shadow:0 18px 40px rgba(0,0,0,.35)}
+.fest .konfetti{display:none}
+/* the opening: played once by the WASM client (body.spill), then haptics in step */
+.spill .konv.stor{animation:konv-inn .7s cubic-bezier(.2,.9,.3,1.1) both}
+.spill .konv.stor .strimmel{transform-origin:50% 0;animation:strimmel .5s ease-in .7s both}
+.spill .konv.stor .sum{animation:pop .5s cubic-bezier(.3,1.6,.5,1) 1.3s both}
+.spill .tidslinje,.spill #vipps,.spill #vipps-hint,.spill #vipps+p+form{animation:opp .6s ease-out 1.5s both}
+.spill .konfetti{display:block}
+.spill .konfetti span{top:40%;animation-delay:1.3s}
+@keyframes konv-inn{from{transform:translateY(60vh) rotate(-4deg);opacity:0}60%{transform:translateY(-8px) rotate(1deg);opacity:1}to{transform:none}}
+@keyframes strimmel{to{transform:scaleY(2.6);opacity:0}}
+
+.hilsen{margin:20px 0;padding:14px 16px;border-radius:14px;background:var(--lapp);color:var(--blekk);font:italic 1.15rem/1.45 "Fraunces 72pt Soft",Georgia,serif;white-space:pre-line}
+.fest .hilsen,.fest details{background:rgba(255,255,255,.14)}
 .steg{list-style:none;counter-reset:steg;margin:24px 0 8px;padding:0}
 .steg li{counter-increment:steg;position:relative;padding:0 0 18px 46px}
 .steg li::before{content:counter(steg);position:absolute;left:0;top:0;width:32px;height:32px;border-radius:50%;
  display:grid;place-items:center;background:var(--band);color:var(--knapptekst);font-weight:700;font-size:.95rem}
 .steg li:not(:last-child)::after{content:"";position:absolute;left:15px;top:38px;bottom:4px;width:2px;background:color-mix(in srgb,var(--band) 35%,transparent)}
 .steg p{margin:4px 0 0;font-weight:600}
-.steg .knapp{margin:10px 0 0}
-.hilsen{margin:20px 0;padding:14px 16px;border-radius:14px;background:var(--lapp);color:var(--blekk);font:italic 1.15rem/1.45 "Fraunces 72pt Soft",Georgia,serif;white-space:pre-line}
-
-/* the list; a gift that waits for the giver is the one gold row */
-.liste{list-style:none;padding:0;margin:8px 0 20px}
-.rad{display:flex;align-items:center;gap:14px;min-height:72px;padding:12px 14px;margin-bottom:8px;border-radius:16px;
- background:var(--lapp);text-decoration:none;box-shadow:0 1px 0 color-mix(in srgb,var(--blekk) 12%,transparent)}
-.app a.rad.venter{background:var(--sol);color:var(--pa-sol)}
-.pakke{flex:none;position:relative;width:40px;height:34px;margin-top:6px;border-radius:6px;background:var(--papir);
- filter:drop-shadow(0 0 1px rgba(26,18,48,.7))}
-.pakke::before{content:"";position:absolute;left:17px;top:0;bottom:0;width:6px;background:var(--band)}
-.pakke::after{content:"";position:absolute;left:9px;top:-9px;width:22px;height:10px;border-radius:50%;
- box-shadow:inset 0 0 0 3.5px var(--band)}
-.rad-tekst{flex:1;min-width:0}
-.rad-tekst strong{display:block;font-size:1.25rem;font-weight:600}
-.rad-tekst small{display:block;color:var(--dempet);font-size:.9rem}
-.rad.venter .rad-tekst small{color:inherit;font-weight:700}
-.rad-belop{font-weight:700;font-variant-numeric:tabular-nums;white-space:nowrap}
 .konto{margin:8px 0 0;color:var(--dempet)}
 .konto a,.konto .lenke{display:inline-block;padding:12px 0}
 .tekst{line-height:1.55}.tekst ul{padding-left:1.2em}.tekst li{margin:.45em 0}
-.hyller{display:flex;gap:6px;margin:0 0 14px;overflow-x:auto}
-.hyller a{display:inline-flex;align-items:center;min-height:44px;padding:0 14px;border-radius:999px;color:var(--dempet);text-decoration:none;font-weight:600}
-.hyller a[aria-current]{background:var(--blekk);color:var(--papp)}
-.hyller a:focus-visible{outline-offset:-3px}
 .lenke{all:unset;color:var(--blekk);text-decoration:underline;cursor:pointer}
 
 /* forms */

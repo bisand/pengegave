@@ -9,6 +9,35 @@ The recipient page (`/g/{token}`) is the show: themed, animated, the gift's own 
 The giver app is the quiet side of the same gift. It borrows only one thing from the
 show, the gift's wrapping paper, so each gift is recognisable at a glance.
 
+## The desk
+
+The app is a desk with post on it, not a list. One shape carries every gift on every
+screen: the **envelope**, cream paper (`#fffdf8`, the printed card's colour) with the
+gift's wrapping paper as a strip along its top and a dashed stamp. A list row is a small
+envelope, a waiting gift on the home screen is a whole one with the amount and a button,
+the gift page opens with one, and the first-run illustration is two of them on a pile.
+Status is never a coloured pill: the home headline is a sentence that changes with the
+state ("Én gave venter på deg", "Alt er sendt. Godt jobbet."), the gift page has a
+timeline (laget, åpnet, pengene sendt) and the row's second line says it in words.
+
+Colour is nearly absent. The page is cream (`papir` theme: ink `#141311` on `#f3efe6`,
+one deep green `#0f5c45` for the single primary button per screen); the only colour is
+the gift's own paper. Dark mode keeps the cream envelopes on a dark desk (`dim`). The
+other listed daisyUI themes still work, but the envelope stays cream in all of them.
+
+### The opened gift
+
+The one screen a push lands on is the celebration: `body.fest papir-{key}` puts the gift's
+paper full-bleed behind a dim overlay, the envelope floats on it with a shadow, and the
+button says the amount: "Send 2 500 kr i Vipps". The WASM client copies the amount in the
+tap, so there is nothing to remember; without it the hint says to type it. The opening
+plays once per gift per device (`localStorage`, so coming back from Vipps does not replay
+it): the envelope slides up and lands, the strip tears away, the amount pops and confetti
+falls, about 1.5 s, with three haptic taps in step (light, medium, success) through
+`client/src/haptics.rs`: the Vibration API in browsers, and in the iOS app a navigation
+to `/app/haptikk?m=…` that the shell catches and turns into UIKit feedback, like
+"Slå på varsler". `prefers-reduced-motion` skips the whole opening.
+
 ## Tokens and themes
 
 The app's colours come from daisyUI's themes (MIT): only the colour values, converted from
@@ -23,7 +52,7 @@ device (cookie `pg_utseende`, body class `farge-{key}`).
 | `--papp` | base-200 | Page background, theme-color |
 | `--lapp` | base-100 | Raised surfaces |
 | `--band` / `--knapptekst` | primary / primary-content | Primary buttons, step numbers |
-| `--sol` / `--pa-sol` | warning / warning-content | "Åpnet! Send pengene": pill, list row, the header's ribbon |
+| `--sol` / `--pa-sol` | warning / warning-content | Warnings; the waiting gift says so in words, not colour |
 | `--gronn` / `--pa-gronn` | success / success-content | Sent, confirmations |
 | `--fare` / `--pa-fare` | error / error-content | Destructive buttons, error boxes |
 | `--natt` / `--pa-natt` | neutral / neutral-content | The home header |
@@ -36,10 +65,6 @@ themes pass; the rest (dark, cupcake, bumblebee, corporate, retro, valentine, ga
 pastel, black, autumn, business, winter, caramellatte, abyss, silk) are left out. Status
 colours are always a fill with its content colour, never coloured text on the page, and
 never the only signal: a waiting gift also sorts first and says so in bold.
-
-The one loud element is the home screen's header: a night-coloured box lid seen from
-above with one ribbon and a flat bow in the theme's warning colour, "Gavene dine" and how many gifts wait.
-One ribbon, never a cross: a cross on a coloured field reads as a flag.
 
 Focus is one 3px ring in the text colour on every page, the gift page included.
 Text sizes are in rem so the reader's own text size setting applies. Touch targets are
@@ -67,22 +92,26 @@ the amount pops. `prefers-reduced-motion` skips all of it and shows the card at 
 ┌ app bar (safe-area top) ─────────────┐
 │ ‹ Gavene dine                         │  back on every subpage
 ├───────────────────────────────────────┤
-│ ▓▓▓▓ the gift's wrapping paper ▓▓▓▓▓ │  gift tag: the one memorable element
-│ ▓  ┌ tag ───────────────────┐  ▓▓▓▓▓ │
-│ ▓  │ Til Phillip             │       │
-│ ▓  │ fra Ola og Kari         │       │
-│ ▓  └─────────────────────────┘       │
-│ ● Åpnet – send pengene                │  status pill (gold when waiting)
-│ 2 500 kr                              │  the amount, largest type on the page
-│ 1  Kopier beløpet         [Kopier]    │  a real sequence, so numbered
-│ 2  Åpne Vipps, send til Phillip       │
-│ 3  [Jeg har sendt pengene]            │
-│                                       │
-│ Avbryt gaven (quiet, at the bottom)   │
+│ ▓▓▓▓▓▓ the gift's paper, dimmed ▓▓▓▓ │  opened gift: full-bleed
+│ ▓ ┌─▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀─┐ ▓▓▓▓ │  envelope, strip in the paper
+│ ▓ │ Til                   ┆▪┆│ ▓▓▓▓ │  stamp
+│ ▓ │ Phillip                   │ ▓▓▓▓ │
+│ ▓ │ fra Ola og Kari · Konf.   │ ▓▓▓▓ │
+│ ▓ │ 2 500 kr                  │ ▓▓▓▓ │  the amount, largest type on the page
+│ ▓ └───────────────────────────┘ ▓▓▓▓ │
+│ ● Laget 3. mai                        │  timeline
+│ ● Åpnet i dag                         │
+│ ○ Pengene sendt                       │
+│ [ Send 2 500 kr i Vipps ]             │  one primary button
+│ Beløpet kopieres når du trykker       │
+│ ( Pengene er sendt )                  │
 └ safe-area bottom ─────────────────────┘
 ```
 
-Left aligned, one column, max 480px. Touch targets at least 48px.
+Home: headline sentence, the waiting gifts as whole envelopes, then "Ikke åpnet ennå" and
+"Sendt" as envelope rows, a floating "+" for a new gift, and a bottom row of links
+(Gaver du har fått, Innstillinger). Arkivet, avbrutte gaver and the account live in
+Innstillinger. Left aligned, one column, max 480px. Touch targets at least 48px.
 
 ## Occasions and the printed card
 
@@ -99,7 +128,7 @@ from it, so a gift looks the same on paper and on screen: the same motif above
   there and reloads, never shows a stale page.
 - Every page but the list has a back link in the app bar. Standalone PWAs and native
   shells have no browser back button.
-- Gifts waiting for you sort first in the list and carry the ribbon marker.
+- Gifts waiting for you are the whole envelopes at the top of the home screen.
 
 ## Native shells
 

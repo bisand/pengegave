@@ -301,14 +301,16 @@ fn page(title: &str, main: &str) -> Response {
 }
 
 fn subpage(title: &str, back: &str, back_text: &str, main: &str) -> Response {
-    shell(
-        title,
-        &format!("<a class=\"tilbake\" href=\"{back}\">{back_text}</a>"),
-        main,
-    )
+    shell(title, back, back_text, main, "")
 }
 
-fn shell(title: &str, bar: &str, main: &str) -> Response {
+/// `extra`: more body classes, e.g. the gift's paper for the full-bleed opened-gift page.
+fn shell(title: &str, back: &str, back_text: &str, main: &str, extra: &str) -> Response {
+    let bar = if back.is_empty() {
+        "<span class=\"merke\">Pengegave</span>".to_string()
+    } else {
+        format!("<a class=\"tilbake\" href=\"{back}\">{back_text}</a>")
+    };
     // The native app opens the camera on this link; browsers get instructions.
     let scan = "<a class=\"skann\" href=\"/app/skann\">Skann QR-kode</a>";
     let main = format!("<header class=\"topp\">{bar}{scan}</header>{main}");
@@ -317,8 +319,8 @@ fn shell(title: &str, bar: &str, main: &str) -> Response {
         &layout_with_head(
             title,
             &match design::theme(look()) {
-                Some(t) => format!("app farge-{}", t.key),
-                None => "app".to_string(),
+                Some(t) => format!("app farge-{}{extra}", t.key),
+                None => format!("app{extra}"),
             },
             &format!(
                 "{HEAD}{}",
@@ -390,14 +392,6 @@ struct HomeQuery {
     vis: String,
 }
 
-/// The shelves of the home list, as (query value, tab label).
-const SHELVES: [(&str, &str); 4] = [
-    ("", "Aktive"),
-    ("arkiv", "Arkiv"),
-    ("avbrutt", "Avbrutt"),
-    ("mottatt", "Mottatt"),
-];
-
 fn shelf_link(g: &GiftView) -> (&'static str, &'static str) {
     if g.status == "cancelled" {
         ("/app?vis=avbrutt", "Avbrutte gaver")
@@ -408,124 +402,187 @@ fn shelf_link(g: &GiftView) -> (&'static str, &'static str) {
     }
 }
 
+/// The desk (docs/DESIGN.md): a headline that says what needs you, the waiting gifts as
+/// whole envelopes, the rest as envelope rows. Other shelves are their own pages.
 async fn home(
     State(s): State<AppState>,
     headers: HeaderMap,
     Query(q): Query<HomeQuery>,
 ) -> Result<Response, ApiError> {
-    let dev = api::authenticate(&s, &headers).await?;
-    let shelf = match q.vis.as_str() {
-        "arkiv" => api::Shelf::Archive,
-        "avbrutt" => api::Shelf::Cancelled,
-        _ => api::Shelf::Active,
+    let Some(dev) = api::authenticate(&s, &headers).await? else {
+        return Ok(first_run());
     };
-    // Mottatt: gifts this account opened, not ones it gave.
-    let on_received = q.vis == "mottatt";
-    let gifts = match &dev {
-        Some(dev) if !on_received => api::list(&s, dev, shelf).await?,
-        _ => Vec::new(),
-    };
-    let tabs: String = SHELVES
-        .iter()
-        .map(|(key, label)| {
-            let href = if key.is_empty() {
-                "/app".to_string()
-            } else {
-                format!("/app?vis={key}")
-            };
-            let current = if *key == q.vis.as_str()
-                || (key.is_empty() && shelf == api::Shelf::Active && !on_received)
-            {
-                " aria-current=\"page\""
-            } else {
+    match q.vis.as_str() {
+        "arkiv" => {
+            return shelf_page(
+                &s,
+                &dev,
+                api::Shelf::Archive,
+                "Arkivet",
+                "Arkivet er tomt. Gaver som er åpnet og betalt, havner her, \
+                 av seg selv etter en stund eller når du arkiverer dem.",
+            )
+            .await;
+        }
+        "avbrutt" => {
+            return shelf_page(
+                &s,
+                &dev,
+                api::Shelf::Cancelled,
+                "Avbrutte gaver",
+                "Ingen avbrutte gaver.",
+            )
+            .await;
+        }
+        "mottatt" => {
+            // Gifts this account opened, not ones it gave.
+            let got = api::received(&s, &dev).await?;
+            let keep = if dev.signed_in || got.is_empty() {
                 ""
+            } else {
+                crate::page::KEEP_IT
             };
-            format!("<a href=\"{href}\"{current}>{label}</a>")
-        })
-        .collect();
-    let waiting_n = gifts.iter().filter(|g| waiting(g)).count();
-    let tag = match waiting_n {
-        0 => String::new(),
-        1 => "<p>Én gave venter på deg</p>".to_string(),
-        n => format!("<p>{n} gaver venter på deg</p>"),
+            return Ok(subpage(
+                "Gaver du har fått",
+                "/app",
+                "Gavene dine",
+                &format!(
+                    "<h1>Gaver du har fått</h1><p class=\"hint\">Skannet på denne telefonen.</p>{keep}{}",
+                    received_list(&got)
+                ),
+            ));
+        }
+        _ => {}
+    }
+    let gifts = api::list(&s, &dev, api::Shelf::Active).await?;
+    if gifts.is_empty() {
+        return Ok(first_run());
+    }
+    let (waiting_now, rest): (Vec<&GiftView>, Vec<&GiftView>) =
+        gifts.iter().partition(|g| waiting(g));
+    let (sent, unopened): (Vec<&GiftView>, Vec<&GiftView>) = rest
+        .into_iter()
+        .partition(|g| g.my_sent_at.is_some() || g.status == "sent");
+    let headline = match (waiting_now.len(), unopened.len()) {
+        (1, _) => "Én gave<br>venter på deg".to_string(),
+        (n, _) if n > 1 => format!("{n} gaver<br>venter på deg"),
+        (0, 0) => "Alt er sendt.<br>Godt jobbet.".to_string(),
+        _ => "Ingen gaver<br>venter på deg".to_string(),
     };
-    // Settings belong to an account, which a first-time visitor doesn't have yet.
-    let settings = if dev.is_some() {
-        "<p class=\"konto\"><a href=\"/app/innstillinger\">Innstillinger</a></p>"
-    } else {
-        ""
+    let heroes: String = waiting_now.iter().map(|g| hero(g)).collect();
+    let section = |title: &str, list: &[&GiftView]| {
+        if list.is_empty() {
+            return String::new();
+        }
+        let rows: String = list.iter().map(|g| row(g)).collect();
+        format!(
+            "<h2 class=\"del-hode\">{title}<span>{}</span></h2><ul class=\"liste\">{rows}</ul>",
+            list.len()
+        )
     };
-    let tabs = if dev.is_some() {
-        format!("<nav class=\"hyller\" aria-label=\"Gaver\">{tabs}</nav>")
+    let main = format!(
+        "<h1 class=\"hode\">{headline}</h1>{heroes}{}{}\
+         <p id=\"push-status\" class=\"hint\" aria-live=\"polite\"></p>\
+         <button id=\"push\" class=\"knapp sekundar\" hidden>Slå på varsler når gaver åpnes</button>\
+         <a class=\"pluss\" href=\"/app/ny\" aria-label=\"Ny gave\">+</a>\
+         <nav class=\"bunn\"><a href=\"/app?vis=mottatt\">Gaver du har fått</a><a href=\"/app/innstillinger\">Innstillinger</a></nav>\
+         <p class=\"konto midt\">{INFO_LINKS}</p>",
+        section("Ikke åpnet ennå", &unopened),
+        section("Sendt", &sent),
+    );
+    Ok(shell("Pengegave", "", "", &main, ""))
+}
+
+/// No device or no gifts yet: what this is, and the two ways in.
+fn first_run() -> Response {
+    shell(
+        "Pengegave",
+        "",
+        "",
+        "<div class=\"bunke\" aria-hidden=\"true\"><span class=\"konv papir-kraft\"><span class=\"strimmel\"></span></span>\
+         <span class=\"konv papir-klassisk\"><span class=\"strimmel\"></span><span class=\"stempel\"></span></span></div>\
+         <h1 class=\"hode\">Gi penger som en gave, ikke en overføring</h1>\
+         <p>Lag et kort med QR-kode og pakk det inn. Når det skannes får du beskjed, \
+         og sender pengene selv i Vipps.</p>\
+         <a class=\"knapp\" href=\"/app/ny\">Lag din første gave</a>\
+         <p class=\"midt\"><a href=\"/app/skann\">Har du fått et kort? Skann det</a></p>\
+         <nav class=\"bunn\"><a href=\"/app/logg-inn\">Logg inn</a><a href=\"/om\">Slik virker det</a></nav>\
+         <p class=\"konto midt\"><a href=\"/personvern\">Personvern</a> · <a href=\"/hjelp\">Hjelp</a></p>",
+        "",
+    )
+}
+
+async fn shelf_page(
+    s: &AppState,
+    dev: &Device,
+    shelf: api::Shelf,
+    title: &str,
+    empty: &str,
+) -> Result<Response, ApiError> {
+    let gifts = api::list(s, dev, shelf).await?;
+    let list = if gifts.is_empty() {
+        format!("<p class=\"hint\">{empty}</p>")
     } else {
-        String::new()
-    };
-    let account = if dev.as_ref().is_some_and(|d| d.signed_in) {
-        "<form class=\"konto\" method=\"post\" action=\"/app/logg-ut\">Logget inn · \
-         <button class=\"lenke\">Logg ut</button></form>"
-    } else {
-        "<p class=\"konto\"><a href=\"/app/logg-inn\">Logg inn</a> for å se gavene dine på alle enhetene dine.</p>"
-    };
-    let push = if gifts.is_empty() {
-        ""
-    } else {
-        "<p id=\"push-status\" class=\"hint\" aria-live=\"polite\"></p>\
-         <button id=\"push\" class=\"knapp sekundar\" hidden>Slå på varsler når gaver åpnes</button>"
-    };
-    let mut gifts = gifts;
-    gifts.sort_by_key(|g| !waiting(g)); // stable: the newest-first order stays within each group
-    let list = if on_received {
-        let got = match &dev {
-            Some(dev) => api::received(&s, dev).await?,
-            None => Vec::new(),
-        };
-        let keep = if dev.as_ref().is_some_and(|d| d.signed_in) || got.is_empty() {
-            ""
-        } else {
-            crate::page::KEEP_IT
-        };
-        format!("{keep}{}", received_list(&got))
-    } else if gifts.is_empty() && shelf == api::Shelf::Archive {
-        "<p class=\"hint\">Arkivet er tomt. Gaver som er åpnet og betalt, havner her, \
-         av seg selv etter en stund eller når du arkiverer dem.</p>"
-            .to_string()
-    } else if gifts.is_empty() && shelf == api::Shelf::Cancelled {
-        "<p class=\"hint\">Ingen avbrutte gaver.</p>".to_string()
-    } else if gifts.is_empty() {
-        "<p class=\"hint\">Du har ingen gaver ennå. Lag en, skriv ut QR-koden og pakk den inn. \
-         Når gaven åpnes, får du beskjed og sender pengene selv i Vipps.</p>"
-            .to_string()
-    } else {
-        let items: String = gifts
+        let rows: String = gifts
             .iter()
-            .map(|g| {
-                format!(
-                    "<li><a class=\"rad{venter}\" href=\"/app/gave/{id}\">\
-                     <span class=\"pakke papir-{wrap}\" aria-hidden=\"true\"></span>\
-                     <span class=\"rad-tekst\"><strong>Til {to}</strong><small>{state}</small></span>\
-                     <span class=\"rad-belop\">{amount}</span></a></li>",
-                    venter = if waiting(g) { " venter" } else { "" },
-                    wrap = esc(&g.wrapping),
-                    id = esc(&g.id),
-                    to = esc(&g.recipient_label),
-                    amount = kroner(g.my_amount_nok),
-                    state = match (shelf, g.sent_at) {
-                        (api::Shelf::Archive, Some(t)) => format!("Sendt {}", date(t)),
-                        _ => esc(&state_text(g)),
-                    },
-                )
+            .map(|g| match (shelf, g.sent_at) {
+                (api::Shelf::Archive, Some(t)) => row_with(g, &format!("Sendt {}", date(t))),
+                _ => row(g),
             })
             .collect();
-        format!("<ul class=\"liste\">{items}</ul>")
+        format!("<ul class=\"liste\">{rows}</ul>")
     };
-    Ok(shell(
-        "Pengegave",
-        "<span class=\"merke\">Pengegave</span>",
-        &format!(
-            "<section class=\"pakkehode\">{bow}<h1>Gavene dine</h1>{tag}</section>{tabs}{list}<a class=\"knapp\" href=\"/app/ny\">Lag en ny gave</a>{push}{account}{settings}<p class=\"konto\">{INFO_LINKS}</p>",
-            bow = crate::page::BOW,
-        ),
+    Ok(subpage(
+        title,
+        "/app",
+        "Gavene dine",
+        &format!("<h1>{title}</h1>{list}"),
     ))
+}
+
+/// A waiting gift on the home screen: the whole envelope, amount and all.
+fn hero(g: &GiftView) -> String {
+    format!(
+        "<a class=\"konv hel papir-{wrap}\" href=\"/app/gave/{id}\"><span class=\"strimmel\"></span>\
+         <span class=\"stempel\"></span><small>Til</small><strong>{to}</strong>\
+         <span class=\"sum\">{amount}</span><em>Åpnet {ago}</em>\
+         <span class=\"knapp\">Send pengene</span></a>",
+        wrap = esc(&g.wrapping),
+        id = esc(&g.id),
+        to = esc(&g.recipient_label),
+        amount = kroner(g.my_amount_nok),
+        ago = g.opened_at.map(ago).unwrap_or_default(),
+    )
+}
+
+fn row(g: &GiftView) -> String {
+    row_with(g, &state_text(g))
+}
+
+fn row_with(g: &GiftView, state: &str) -> String {
+    format!(
+        "<li><a class=\"konv papir-{wrap}\" href=\"/app/gave/{id}\"><span class=\"strimmel\"></span>\
+         <span class=\"konv-tekst\"><strong>Til {to}</strong><small>{state}</small></span>\
+         <span class=\"rad-belop\">{amount}</span></a></li>",
+        wrap = esc(&g.wrapping),
+        id = esc(&g.id),
+        to = esc(&g.recipient_label),
+        state = esc(state),
+        amount = kroner(g.my_amount_nok),
+    )
+}
+
+/// "for 3 min siden", "for 2 t siden", or the date once it is older than a day.
+fn ago(t: i64) -> String {
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(t, |d| d.as_secs() as i64);
+    match now - t {
+        d if d < 60 => "nå".to_string(),
+        d if d < 3600 => format!("for {} min siden", d / 60),
+        d if d < DAY => format!("for {} t siden", d / 3600),
+        _ => date(t),
+    }
 }
 
 fn received_list(got: &[api::ReceivedGift]) -> String {
@@ -537,9 +594,8 @@ fn received_list(got: &[api::ReceivedGift]) -> String {
         .iter()
         .map(|g| {
             format!(
-                "<li><a class=\"rad\" href=\"/g/{tok}\">\
-                 <span class=\"pakke papir-{wrap}\" aria-hidden=\"true\"></span>\
-                 <span class=\"rad-tekst\"><strong>Fra {from}</strong><small>Åpnet {when}</small></span>\
+                "<li><a class=\"konv papir-{wrap}\" href=\"/g/{tok}\"><span class=\"strimmel\"></span>\
+                 <span class=\"konv-tekst\"><strong>Fra {from}</strong><small>Åpnet {when}</small></span>\
                  <span class=\"rad-belop\">{amount}</span></a></li>",
                 tok = esc(&g.token),
                 wrap = esc(&g.wrapping),
@@ -562,7 +618,7 @@ fn state_text(g: &GiftView) -> String {
             format!("Spleis, {} {who} · ikke åpnet", g.givers)
         }
         "created" => "Ikke åpnet ennå".into(),
-        "opened" if g.my_sent_at.is_none() => "Åpnet! Send pengene".into(),
+        "opened" if g.my_sent_at.is_none() => "Åpnet. Send pengene".into(),
         "opened" => "Åpnet. Du har sendt din del".into(),
         "sent" => "Pengene er sendt".into(),
         _ => "Avbrutt".into(),
@@ -723,21 +779,18 @@ async fn gift(
     let id = esc(&g.id);
     let to = esc(&g.recipient_label);
     let spleis = g.givers > 1 || g.join_url.is_some();
-    let pill = match () {
-        _ if waiting(&g) => " venter",
-        _ if g.my_sent_at.is_some() || g.status == "sent" => " ferdig",
-        _ => "",
-    };
-    // The gift tag on the gift's own wrapping paper: how the giver recognises it.
+    // The envelope: the gift's paper as its strip, the name and the amount. When the gift
+    // waits for this giver the whole page wears the paper (body class below) and the
+    // WASM client plays the opening once.
     let mut main = format!(
-        "<section class=\"lapp papir-{wrap}\"><div class=\"lapp-kort\">\
-         <h1>Til {to}</h1><p>fra {from}</p></div></section>\
-         <p class=\"status{pill}\">{state}</p>\
-         <p class=\"sum\">{amount}</p>{share}",
+        "<section class=\"konv stor papir-{wrap}\"><span class=\"strimmel\"></span><span class=\"stempel\"></span>\
+         <p class=\"til\">Til</p><h1>{to}</h1><p class=\"fra\">fra {from}{occasion}</p>\
+         <p class=\"sum\">{amount}</p>{share}</section>{timeline}",
         wrap = esc(&g.wrapping),
         from = esc(&g.from_label),
-        state = esc(&state_text(&g)),
+        occasion = design::occasion(&g.theme).map_or(String::new(), |o| format!(" · {}", o.name)),
         amount = kroner(g.my_amount_nok),
+        timeline = timeline(&g),
         share = match (spleis, g.total_nok) {
             (true, Some(t)) => format!(
                 "<p class=\"dempet\">Din del av {} til sammen</p>",
@@ -752,21 +805,18 @@ async fn gift(
     );
 
     if waiting(&g) {
-        // A real sequence, so numbered. Step 1 needs the WASM client (clipboard) and
-        // stays hidden without it; the CSS counter keeps the numbering right either way.
+        // Vipps has no public link that pre-fills a person's number or an amount
+        // (docs/ARCHITECTURE.md). The WASM client copies the amount in the tap and
+        // rewrites the hint; without it the giver types the amount.
         main += &format!(
-            "<ol class=\"steg\">\
-             <li hidden><p>Kopier beløpet, så du kan lime det inn i Vipps.</p>\
-             <button id=\"kopier\" class=\"knapp sekundar\" data-belop=\"{digits}\">Kopier {amount}</button></li>\
-             <li><p>Send {amount} til {to} i Vipps.</p>\
-             <a class=\"knapp sekundar\" href=\"vipps://\">Åpne Vipps</a></li>\
-             <li><p>Kom tilbake hit og si fra.</p>\
+            "<a id=\"vipps\" class=\"knapp\" href=\"vipps://\" data-belop=\"{digits}\">Send {amount} i Vipps</a>\
+             <p id=\"vipps-hint\" class=\"hint midt\">Skriv beløpet inn selv i Vipps.</p>\
              <form method=\"post\" action=\"/app/gave/{id}/sendt\">\
-             <button class=\"knapp\">Jeg har sendt pengene</button></form></li></ol>",
+             <button class=\"knapp sekundar\">Pengene er sendt</button></form>\
+             <div class=\"konfetti\" aria-hidden=\"true\">{confetti}</div>",
             amount = kroner(g.my_amount_nok),
-            // Vipps has no public link that pre-fills a person's number or an amount
-            // (docs/ARCHITECTURE.md), so the amount goes via the clipboard.
             digits = g.my_amount_nok,
+            confetti = "<span></span>".repeat(crate::page::CONFETTI),
         );
     }
     if let Some(m) = g.message.as_deref() {
@@ -830,7 +880,34 @@ async fn gift(
         );
     }
     let (back, back_text) = shelf_link(&g);
-    Ok(subpage(&format!("Til {to}"), back, back_text, &main))
+    let fest = if waiting(&g) {
+        format!(" fest papir-{}", esc(&g.wrapping))
+    } else {
+        String::new()
+    };
+    Ok(shell(&format!("Til {to}"), back, back_text, &main, &fest))
+}
+
+/// Where the gift is, as the filled and unfilled dots of its life.
+fn timeline(g: &GiftView) -> String {
+    let step = |done: bool, text: String| {
+        let class = if done { " class=\"na\"" } else { "" };
+        format!("<li{class}>{text}</li>")
+    };
+    let mut s = step(true, format!("Laget {}", date(g.created_at)));
+    if g.status == "cancelled" {
+        s += &step(true, "Avbrutt".into());
+        return format!("<ol class=\"tidslinje\">{s}</ol>");
+    }
+    s += &match g.opened_at {
+        Some(t) => step(true, format!("Åpnet {}", date(t))),
+        None => step(false, "Åpnet".into()),
+    };
+    s += &match g.my_sent_at.or(g.sent_at) {
+        Some(t) => step(true, format!("Pengene sendt {}", date(t))),
+        None => step(false, "Pengene sendt".into()),
+    };
+    format!("<ol class=\"tidslinje\">{s}</ol>")
 }
 
 async fn sent(
@@ -919,6 +996,10 @@ async fn settings_page(s: &AppState, dev: &Device, notice: &str) -> ApiResult<Re
         "Innstillinger",
         &format!(
             "<h1>Innstillinger</h1>{notice}\
+             <ul class=\"rader\"><li><a href=\"/app?vis=arkiv\">Arkivet</a></li>\
+             <li><a href=\"/app?vis=avbrutt\">Avbrutte gaver</a></li>\
+             <li><a href=\"/app?vis=mottatt\">Gaver du har fått</a></li></ul>\
+             {account}\
              <form class=\"skjema\" method=\"post\" action=\"/app/innstillinger\">\
              <fieldset><legend>Fargetema</legend><div class=\"valg\">{looks}</div></fieldset>\
              <label for=\"dager\">Flytt gaver til arkivet automatisk, så mange dager etter at pengene er sendt</label>\
@@ -931,7 +1012,13 @@ async fn settings_page(s: &AppState, dev: &Device, notice: &str) -> ApiResult<Re
              Det kan ikke angres.</p>\
              <form method=\"post\" action=\"/app/slett-konto\">\
              <button class=\"knapp fare\">Slett kontoen og alle gavene</button></form></details>\
-             <p class=\"konto\">{INFO_LINKS}</p>"
+             <p class=\"konto\">{INFO_LINKS}</p>",
+            account = if dev.signed_in {
+                "<form class=\"konto\" method=\"post\" action=\"/app/logg-ut\">Logget inn · \
+                 <button class=\"lenke\">Logg ut</button></form>"
+            } else {
+                "<p class=\"konto\"><a href=\"/app/logg-inn\">Logg inn</a> for å se gavene dine på alle enhetene dine.</p>"
+            },
         ),
     ))
 }

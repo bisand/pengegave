@@ -1,10 +1,12 @@
 //! The giver app's only client code. Everything else is server-rendered HTML.
 //!
-//! Wires `#kopier` (copies the amount for pasting in Vipps), registers `/sw.js` and wires the `#push` button: ask for permission inside the
+//! Wires `#vipps` (copies the amount in the tap, then the link opens Vipps), plays the opening
+//! of a waiting gift once with haptics (`haptics`), registers `/sw.js` and wires the `#push` button: ask for permission inside the
 //! tap (Safari requires a user gesture), subscribe with the server's VAPID key and
 //! hand the subscription to `PUT /api/devices/me/push` (the device cookie authenticates).
 //! `net` gives feedback on slow and lost connections, on the giver app and the gift page.
 
+mod haptics;
 mod net;
 
 use js_sys::{JSON, Reflect, Uint8Array};
@@ -23,7 +25,8 @@ pub fn start() {
 
 /// Everything tied to the page's own elements; runs again after `net` swaps the page.
 fn wire_page() {
-    copy_button();
+    vipps_button();
+    haptics::opening();
     push();
 }
 
@@ -95,34 +98,37 @@ fn push() {
     on_tap.forget();
 }
 
-/// The copy step stays hidden without this code, so nobody sees a button that does nothing.
-fn copy_button() {
-    let Some(button) = element("kopier") else {
+/// The amount goes on the clipboard inside the tap; the link itself opens Vipps.
+/// Without this code the hint tells the giver to type it.
+fn vipps_button() {
+    let Some(button) = element("vipps") else {
         return;
     };
     let Some(amount) = button.get_attribute("data-belop") else {
         return;
     };
-    if let Some(step) = button.parent_element() {
-        let _ = step.remove_attribute("hidden");
-    }
-    let target = button.clone();
+    hint("Beløpet kopieres når du trykker.");
     let on_tap = Closure::<dyn FnMut()>::new(move || {
         let Some(window) = web_sys::window() else {
             return;
         };
+        haptics::buzz(haptics::Kind::Light);
         let copied = JsFuture::from(window.navigator().clipboard().write_text(&amount));
-        let target = target.clone();
         spawn_local(async move {
-            let text = match copied.await {
-                Ok(_) => "Kopiert ✓",
+            hint(match copied.await {
+                Ok(_) => "Beløpet er kopiert. Lim det inn i Vipps.",
                 Err(_) => "Fikk ikke kopiert. Skriv beløpet inn selv.",
-            };
-            target.set_text_content(Some(text));
+            });
         });
     });
     let _ = button.add_event_listener_with_callback("click", on_tap.as_ref().unchecked_ref());
     on_tap.forget();
+}
+
+fn hint(text: &str) {
+    if let Some(el) = element("vipps-hint") {
+        el.set_text_content(Some(text));
+    }
 }
 
 fn report(result: Result<(), JsValue>) {
@@ -189,7 +195,7 @@ fn base64url(s: &str) -> Result<Vec<u8>, JsValue> {
     Ok(bin.chars().map(|c| c as u8).collect())
 }
 
-fn element(id: &str) -> Option<web_sys::Element> {
+pub(crate) fn element(id: &str) -> Option<web_sys::Element> {
     web_sys::window()?.document()?.get_element_by_id(id)
 }
 

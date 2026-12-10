@@ -585,8 +585,8 @@ async fn giver_app_with_cookie(db: PgPool) {
     assert_eq!(rec.endpoints(), ["https://fcm.googleapis.com/fcm/send/org"]);
     let (_, gift) = page(&app, &location, Some(&per)).await;
     assert!(gift.contains("vipps://") && gift.contains("1\u{202f}200\u{a0}kr"));
-    // The copy button carries the bare number Vipps accepts when pasted.
-    assert!(gift.contains("id=\"kopier\"") && gift.contains("data-belop=\"200\""));
+    // The Vipps link carries the bare number the client copies in the tap.
+    assert!(gift.contains("id=\"vipps\"") && gift.contains("data-belop=\"200\""));
     for c in [&org, &per] {
         let (st, _, _) = form(&app, &format!("/app/gave/{id}/sendt"), Some(c), "").await;
         assert_eq!(st, StatusCode::SEE_OTHER);

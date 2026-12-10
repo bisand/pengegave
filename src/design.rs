@@ -225,10 +225,17 @@ pub struct Theme {
 }
 
 /// What "Som telefonen" wears in light and in dark.
-pub const LIGHT: &str = "emerald";
+pub const LIGHT: &str = "papir";
 pub const DARK: &str = "dim";
 
 pub const THEMES: &[Theme] = &[
+    // Not daisyUI: paper. Ink on cream, one deep green; the gift's paper is the colour.
+    Theme {
+        key: "papir",
+        dark: false,
+        vars: "--blekk:#141311;--papp:#f3efe6;--lapp:#fffdf8;--band:#0f5c45;--knapptekst:#ffffff;--sol:#f2c14e;--pa-sol:#2b1d00;--gronn:#0f5c45;--pa-gronn:#ffffff;--fare:#a32d2d;--pa-fare:#ffffff;--natt:#141311;--pa-natt:#f3efe6;--dempet:#5f5c54;--kant:#857f72",
+        page: "#f3efe6",
+    },
     Theme {
         key: "light",
         dark: false,
