@@ -214,7 +214,7 @@ impl ApnsNotifier {
         // Apple shows this text as is; it names nothing personal, like the web push fallback.
         let payload = serde_json::json!({
             "aps": {
-                "alert": { "title": "Gaven er åpnet! 🎁", "body": "Trykk for å se den og sende pengene." },
+                "alert": { "title": "Gaven din er åpnet", "body": "Trykk for å sende pengene." },
                 "sound": "default",
             },
             "gift_id": gift_id,
