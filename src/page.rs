@@ -141,8 +141,8 @@ pub(crate) fn layout_with_head(title: &str, class: &str, head: &str, main: &str)
 }
 
 // Bump ?v= when the icon changes: browsers keep favicons long past max-age.
-const ICON_LINKS: &str = "<link rel=\"icon\" href=\"/ikon.svg?v=3\" type=\"image/svg+xml\">\
-     <link rel=\"apple-touch-icon\" href=\"/ikon-180.png?v=3\">";
+const ICON_LINKS: &str = "<link rel=\"icon\" href=\"/ikon.svg?v=4\" type=\"image/svg+xml\">\
+     <link rel=\"apple-touch-icon\" href=\"/ikon-180.png?v=4\">";
 
 /// The bow; it takes the ribbon colour through `currentColor`.
 pub(crate) const BOW: &str = "<svg class=\"sloyfe\" viewBox=\"0 0 124 58\" aria-hidden=\"true\">\
