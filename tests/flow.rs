@@ -1326,7 +1326,7 @@ async fn look_follows_the_phone_unless_chosen(db: PgPool) {
         &app,
         "/app/innstillinger",
         Some(&me),
-        "utseende=dim&dager=30",
+        "utseende=kveld&dager=30",
     )
     .await;
     assert_eq!(
@@ -1334,14 +1334,17 @@ async fn look_follows_the_phone_unless_chosen(db: PgPool) {
         (StatusCode::SEE_OTHER, "/app/innstillinger?lagret=1")
     );
     let look = look.unwrap().split(';').next().unwrap().to_string();
-    assert_eq!(look, "pg_utseende=dim");
+    assert_eq!(look, "pg_utseende=kveld");
     let both = format!("{me}; {look}");
     let (_, home) = page(&app, "/app", Some(&both)).await;
-    assert!(home.contains("<body class=\"app farge-dim\">"));
+    assert!(home.contains("<body class=\"app farge-kveld\">"));
     assert!(
-        home.contains("content=\"#242933\">"),
+        home.contains("content=\"#191815\">"),
         "one theme-color, the dark one"
     );
+    // The retired dark default still means dark.
+    let (_, home) = page(&app, "/app", Some(&format!("{me}; pg_utseende=dim"))).await;
+    assert!(home.contains("<body class=\"app farge-kveld\">"));
     // Anything else falls back to following the phone.
     let (_, home) = page(&app, "/app", Some(&format!("{me}; pg_utseende=<x>"))).await;
     assert!(home.contains("<body class=\"app\">"));

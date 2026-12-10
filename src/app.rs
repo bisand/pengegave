@@ -43,11 +43,11 @@ async fn look_scope(req: axum::extract::Request, next: axum::middleware::Next) -
         .filter_map(|v| v.to_str().ok())
         .flat_map(|v| v.split(';'))
         .find_map(|c| c.trim().strip_prefix(LOOK_COOKIE)?.strip_prefix('='))
-        // "lys" and "mork" are cookies from before there were themes.
+        // "lys" and "mork" are cookies from before there were themes; "dim" was the dark default.
         .and_then(|v| {
             design::theme(match v {
                 "lys" => design::LIGHT,
-                "mork" => design::DARK,
+                "mork" | "dim" => design::DARK,
                 v => v,
             })
         })

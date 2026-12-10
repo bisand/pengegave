@@ -22,7 +22,8 @@ timeline (laget, åpnet, pengene sendt) and the row's second line says it in wor
 
 Colour is nearly absent. The page is cream (`papir` theme: ink `#141311` on `#f3efe6`,
 one deep green `#0f5c45` for the single primary button per screen); the only colour is
-the gift's own paper. Dark mode keeps the cream envelopes on a dark desk (`dim`). The
+the gift's own paper. Dark mode is the same desk in the evening (`kveld`: cream ink
+`#ece7dc` on a warm near-black `#191815`, a light green button) with the envelopes still cream. The
 other listed daisyUI themes still work, but the envelope stays cream in all of them.
 
 ### The opened gift
@@ -43,7 +44,7 @@ to `/app/haptikk?m=…` that the shell catches and turns into UIKit feedback, li
 The app's colours come from daisyUI's themes (MIT): only the colour values, converted from
 oklch to hex in `design::THEMES`. No Tailwind, no daisyUI classes, no build step.
 `design::theme_css()` writes them out as this app's tokens. "Som telefonen" wears
-`emerald` in light and `dim` in dark; Innstillinger → Fargetema pins any listed theme per
+`papir` in light and `kveld` in dark; Innstillinger → Fargetema pins any listed theme per
 device (cookie `pg_utseende`, body class `farge-{key}`).
 
 | Token | daisyUI colour | Use |

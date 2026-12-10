@@ -226,7 +226,7 @@ pub struct Theme {
 
 /// What "Som telefonen" wears in light and in dark.
 pub const LIGHT: &str = "papir";
-pub const DARK: &str = "dim";
+pub const DARK: &str = "kveld";
 
 pub const THEMES: &[Theme] = &[
     // Not daisyUI: paper. Ink on cream, one deep green; the gift's paper is the colour.
@@ -235,6 +235,13 @@ pub const THEMES: &[Theme] = &[
         dark: false,
         vars: "--blekk:#141311;--papp:#f3efe6;--lapp:#fffdf8;--band:#0f5c45;--knapptekst:#ffffff;--sol:#f2c14e;--pa-sol:#2b1d00;--gronn:#0f5c45;--pa-gronn:#ffffff;--fare:#a32d2d;--pa-fare:#ffffff;--natt:#141311;--pa-natt:#f3efe6;--dempet:#5f5c54;--kant:#857f72",
         page: "#f3efe6",
+    },
+    // The same desk in the evening: cream ink on a warm near-black, never blue-grey.
+    Theme {
+        key: "kveld",
+        dark: true,
+        vars: "--blekk:#ece7dc;--papp:#191815;--lapp:#24221e;--band:#7fd1ae;--knapptekst:#0b2a20;--sol:#f2c14e;--pa-sol:#2b1d00;--gronn:#7fd1ae;--pa-gronn:#0b2a20;--fare:#ef8f88;--pa-fare:#2a0806;--natt:#0f0e0c;--pa-natt:#ece7dc;--dempet:#aaa598;--kant:#827d71",
+        page: "#191815",
     },
     Theme {
         key: "light",
@@ -337,12 +344,6 @@ pub const THEMES: &[Theme] = &[
         dark: true,
         vars: "--blekk:#c59f61;--papp:#1e151d;--lapp:#261b25;--band:#db924c;--knapptekst:#110802;--sol:#ffd260;--pa-sol:#161003;--gronn:#9db787;--pa-gronn:#090c07;--fare:#fc9581;--pa-fare:#150806;--natt:#120c12;--pa-natt:#c9c7c9;--dempet:#a58555;--kant:#856a49",
         page: "#1e151d",
-    },
-    Theme {
-        key: "dim",
-        dark: true,
-        vars: "--blekk:#b2ccd6;--papp:#242933;--lapp:#2a303c;--band:#9fe88d;--knapptekst:#091307;--sol:#efd057;--pa-sol:#141003;--gronn:#62efbd;--pa-gronn:#03140d;--fare:#ffae9b;--pa-fare:#160b09;--natt:#1c212b;--pa-natt:#b2ccd6;--dempet:#899da8;--kant:#6e7e89",
-        page: "#242933",
     },
     Theme {
         key: "nord",
