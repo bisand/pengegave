@@ -26,6 +26,7 @@ pub fn start() {
 /// Everything tied to the page's own elements; runs again after `net` swaps the page.
 fn wire_page() {
     vipps_button();
+    preview();
     haptics::opening();
     push();
 }
@@ -123,6 +124,91 @@ fn vipps_button() {
     });
     let _ = button.add_event_listener_with_callback("click", on_tap.as_ref().unchecked_ref());
     on_tap.forget();
+}
+
+/// The new-gift form's envelope follows what is typed: name, sender, amount, occasion, paper.
+fn preview() {
+    let Some(form) = web_sys::window()
+        .and_then(|w| w.document())
+        .and_then(|d| d.query_selector("form.ny").ok().flatten())
+    else {
+        return;
+    };
+    let redraw = Closure::<dyn FnMut()>::new(move || {
+        let field = |name: &str| -> String {
+            form.query_selector(&format!("[name={name}]"))
+                .ok()
+                .flatten()
+                .and_then(|e| Reflect::get(&e, &"value".into()).ok())
+                .and_then(|v| v.as_string())
+                .unwrap_or_default()
+        };
+        let checked = |name: &str| {
+            form.query_selector(&format!("[name={name}]:checked"))
+                .ok()
+                .flatten()
+        };
+        let set = |sel: &str, text: &str| {
+            if let Some(el) = form.query_selector(sel).ok().flatten() {
+                el.set_text_content(Some(text));
+            }
+        };
+        let or = |v: String, d: &str| {
+            if v.trim().is_empty() {
+                d.to_string()
+            } else {
+                v
+            }
+        };
+        set(".navn", &or(field("recipient_label"), "Mormor"));
+        set(".avsender", &or(field("from_label"), "Ola og Kari"));
+        let amount = field("amount_nok")
+            .trim()
+            .parse::<i64>()
+            .map(kroner)
+            .unwrap_or_else(|_| "500\u{a0}kr".into());
+        set(".sum", &amount);
+        if let Some(name) = checked("theme")
+            .and_then(|r| r.parent_element())
+            .and_then(|l| l.text_content())
+        {
+            set(".anledning", name.trim());
+        }
+        if let (Some(wrap), Some(env)) = (
+            checked("wrapping").and_then(|r| r.get_attribute("value")),
+            form.query_selector(".forhand").ok().flatten(),
+        ) {
+            let list = env.class_list();
+            for i in (0..list.length()).rev() {
+                if let Some(c) = list.item(i).filter(|c| c.starts_with("papir-")) {
+                    let _ = list.remove_1(&c);
+                }
+            }
+            let _ = list.add_1(&format!("papir-{wrap}"));
+        }
+    });
+    let Some(form) = element_by_selector("form.ny") else {
+        return;
+    };
+    let _ = form.add_event_listener_with_callback("input", redraw.as_ref().unchecked_ref());
+    redraw.forget();
+}
+
+/// "12\u{202f}500\u{a0}kr", as the server formats it.
+fn kroner(n: i64) -> String {
+    let digits = n.abs().to_string();
+    let mut out = String::new();
+    for (i, c) in digits.chars().enumerate() {
+        if i > 0 && (digits.len() - i).is_multiple_of(3) {
+            out.push('\u{202f}');
+        }
+        out.push(c);
+    }
+    format!("{out}\u{a0}kr")
+}
+
+fn element_by_selector(sel: &str) -> Option<web_sys::Element> {
+    web_sys::window()?.document()?.query_selector(sel).ok()?
 }
 
 fn hint(text: &str) {

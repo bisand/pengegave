@@ -628,6 +628,17 @@ body.fest::before{content:"";position:fixed;inset:0;background:rgba(10,8,20,.42)
 .valg label:has(:focus-visible){outline:3px solid var(--fg);outline-offset:3px}
 .valg input{accent-color:var(--band)}
 .prove{display:inline-block;width:22px;height:22px;border-radius:5px;background:var(--papir);box-shadow:inset 0 0 0 1px rgba(0,0,0,.2)}
+/* the new gift: the envelope redraws as you type; papers are swatches you can tell apart at a glance */
+.forhand{margin:4px 0 18px;pointer-events:none}
+.forhand .navn{margin:0;font:600 1.6rem/1.15 "Fraunces 72pt Soft",Georgia,serif;color:#1a1230}
+.prover label{padding:4px;min-height:52px;background:transparent;gap:10px}
+.prover .prove{width:40px;height:40px;border-radius:50%}
+.prover label:has(:checked){box-shadow:none}
+.prover label:has(:checked) .prove{outline:3px solid var(--blekk);outline-offset:3px}
+.prover input{position:absolute;opacity:0;width:1px;height:1px}
+.rad-valg{display:flex;gap:10px;align-items:center;font-weight:600}
+.ny details{margin:18px 0}
+.ny details fieldset{margin-top:8px}
 /* a theme sample: its page and its button colour */
 .prove[class*=farge-]{background:linear-gradient(90deg,var(--papp) 50%,var(--band) 50%)}
 details{margin:20px 0;padding:14px 16px;border-radius:14px;background:var(--lapp)}

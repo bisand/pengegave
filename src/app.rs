@@ -689,33 +689,52 @@ async fn new_form() -> Response {
 }
 
 fn gift_form(f: &GiftForm, error: &str) -> String {
+    let wrap = design::paper(&f.wrapping).unwrap_or(&design::PAPERS[0]);
+    let occasion = design::occasion(&f.theme).unwrap_or(&design::OCCASIONS[0]);
+    // The envelope at the top redraws as the giver types (client/src/lib.rs); without the
+    // client it shows what was typed so far, or the placeholders.
+    let more_open = !(f.message.is_empty() && f.spleis.is_empty());
     format!(
-        "<h1>Ny gave</h1>{error}<form class=\"skjema\" method=\"post\" action=\"/app/ny\">\
+        "<h1>Ny gave</h1>{error}<form class=\"skjema ny\" method=\"post\" action=\"/app/ny\">\
+         <div class=\"konv stor forhand papir-{wrap}\" aria-hidden=\"true\"><span class=\"strimmel\"></span><span class=\"stempel\"></span>\
+         <p class=\"til\">Til</p><p class=\"navn\">{to_or}</p>\
+         <p class=\"fra\">fra <span class=\"avsender\">{from_or}</span> · <span class=\"anledning\">{occasion}</span></p>\
+         <p class=\"sum\">{amount_or}</p></div>\
          <label>Til<input name=\"recipient_label\" required maxlength=\"60\" placeholder=\"Mormor\" value=\"{to}\"></label>\
          <label>Fra<input name=\"from_label\" required maxlength=\"60\" placeholder=\"Ola og Kari\" value=\"{from}\"></label>\
-         <label>Beløp (kr)<input name=\"amount_nok\" type=\"number\" inputmode=\"numeric\" min=\"1\" max=\"100000\" required value=\"{amount}\"></label>\
-         <label>Hilsen<textarea name=\"message\" maxlength=\"500\" rows=\"3\" placeholder=\"God jul!\">{message}</textarea></label>\
+         <label>Beløp (kr)<input name=\"amount_nok\" type=\"number\" inputmode=\"numeric\" min=\"1\" max=\"100000\" required placeholder=\"500\" value=\"{amount}\"></label>\
          <fieldset><legend>Anledning</legend><div class=\"valg\">{themes}</div></fieldset>\
-         <fieldset><legend>Gavepapir</legend><div class=\"valg\">{wrappings}</div></fieldset>\
-         <details{open}><summary>Spleis med andre</summary>\
-         <label><input type=\"checkbox\" name=\"spleis\" value=\"1\"{checked}> La andre bli med</label>\
+         <fieldset><legend>Gavepapir</legend><div class=\"valg prover\">{wrappings}</div></fieldset>\
+         <details{more}><summary>Flere valg: hilsen og spleis</summary>\
+         <label>Hilsen på kortet<textarea name=\"message\" maxlength=\"500\" rows=\"3\" placeholder=\"God jul!\">{message}</textarea></label>\
+         <fieldset><legend>Spleis med andre</legend>\
+         <label class=\"rad-valg\"><input type=\"checkbox\" name=\"spleis\" value=\"1\"{checked}> La andre bli med</label>\
          <p class=\"hint\">Du får en lenke å dele. Ingen ser hva de andre gir, bare totalen når gaven åpnes.</p>\
          <label>Minst (kr)<input name=\"min_nok\" type=\"number\" inputmode=\"numeric\" min=\"1\" value=\"{min}\"></label>\
          <label>Høyst (kr)<input name=\"max_nok\" type=\"number\" inputmode=\"numeric\" min=\"1\" value=\"{max}\"></label>\
          <label>Frist for å bli med<input name=\"deadline\" type=\"date\" value=\"{deadline}\"></label>\
-         </details><button class=\"knapp\">Lag gaven</button></form>",
+         </fieldset></details><button class=\"knapp\">Lag gaven</button></form>",
+        wrap = wrap.key,
+        occasion = occasion.name,
         to = esc(&f.recipient_label),
+        to_or = esc(or(&f.recipient_label, "Mormor")),
         from = esc(&f.from_label),
+        from_or = esc(or(&f.from_label, "Ola og Kari")),
         amount = esc(&f.amount_nok),
+        amount_or = number(&f.amount_nok).map_or("500\u{a0}kr".to_string(), kroner),
         message = esc(&f.message),
         themes = choices("theme", &occasions(), &f.theme, ""),
         wrappings = choices("wrapping", &papers(), &f.wrapping, "papir-"),
-        open = if f.spleis.is_empty() { "" } else { " open" },
+        more = if more_open { " open" } else { "" },
         checked = if f.spleis.is_empty() { "" } else { " checked" },
         min = esc(&f.min_nok),
         max = esc(&f.max_nok),
         deadline = esc(&f.deadline),
     )
+}
+
+fn or<'a>(s: &'a str, placeholder: &'a str) -> &'a str {
+    if s.trim().is_empty() { placeholder } else { s }
 }
 
 fn occasions() -> Vec<(&'static str, &'static str)> {
