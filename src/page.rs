@@ -771,6 +771,11 @@ main>.motiv{width:48px;height:48px}
 .scene{height:170px}
 .scene .gave{transform:scale(.72);transform-origin:50% 100%}
 }
+/* in between (the app on a folding phone has no browser bars): room for the wrapped gift at full size */
+@media (min-height:621px) and (max-height:700px){
+.scene:not(.apnet){height:250px}
+.scene:not(.apnet) .gave{transform:none}
+}
 @media (prefers-reduced-motion:reduce){
  *,*::before,*::after{animation-duration:1ms!important;animation-delay:0s!important;animation-iteration-count:1!important}
  .konfetti,.lys,.straler,.stjerner{display:none}
