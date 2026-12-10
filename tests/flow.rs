@@ -984,7 +984,7 @@ async fn scan_link_and_browser_help(db: PgPool) {
     assert!(home.contains("href=\"/app/skann\""));
     let (st, help) = page(&app, "/app/skann", None).await;
     assert_eq!(st, StatusCode::OK);
-    assert!(help.contains("Kamera-appen"));
+    assert!(help.contains("Åpne Kamera"));
 }
 
 #[sqlx::test]

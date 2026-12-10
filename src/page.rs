@@ -58,8 +58,15 @@ async fn scan_help() -> Response {
             "Skann QR-kode",
             "app",
             "<header class=\"topp\"><a class=\"tilbake\" href=\"/app\">Gavene dine</a></header>\
-             <h1>Skann QR-koden</h1><p>Åpne Kamera-appen og pek den mot QR-koden på gaven, \
-             så åpnes gaven. Har du Pengegave-appen, skanner du rett i appen.</p>",
+             <div class=\"bunke en\" aria-hidden=\"true\"><span class=\"konv papir-klassisk\">\
+             <span class=\"strimmel\"></span><span class=\"stempel\"></span></span></div>\
+             <h1 class=\"hode\">Skann QR-koden på kortet</h1>\
+             <article class=\"tekst\"><ol class=\"steg\">\
+             <li><strong>Åpne Kamera.</strong> Det vanlige kameraet på telefonen, ikke en egen app.</li>\
+             <li><strong>Pek på koden.</strong> Hold telefonen rolig over QR-koden på gavekortet.</li>\
+             <li><strong>Trykk på lenken.</strong> Den dukker opp på skjermen, og gaven åpnes.</li>\
+             </ol></article>\
+             <p class=\"hint\">Har du Pengegave-appen, skanner du rett i appen med knappen øverst til høyre.</p>",
         ),
     )
 }
