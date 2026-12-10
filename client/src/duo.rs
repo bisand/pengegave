@@ -1,7 +1,8 @@
 //! iPhone Duo: a waiting gift is opened by unfolding the phone.
 //!
 //! Safari has no posture API (checked on iOS 27.2), but a Duo always reports its outer
-//! screen as `screen`, 466x678, and the page is narrower than that closed and wider open.
+//! screen as `screen`, 466x678, and the page is wider than that only when the phone is open.
+//! Closed, Safari's page is narrower (its side strip takes the rest); the app's fills the screen.
 //! Any other phone, and a Duo that is already open, keeps the ordinary button.
 
 use wasm_bindgen::{JsCast, prelude::*};
@@ -10,9 +11,9 @@ use web_sys::{Element, HtmlFormElement, Window};
 // shortcut: one known model's outer screen; add the next Duo's size when there is one.
 const DUO_SCREEN: (i32, i32) = (466, 678);
 
-/// `None`: not a Duo, or mid-fold. `Some(open)` otherwise.
+/// `None`: not a Duo. `Some(open)` otherwise.
 fn open(screen: (i32, i32), page_width: i32) -> Option<bool> {
-    (screen == DUO_SCREEN && page_width != screen.0).then_some(page_width > screen.0)
+    (screen == DUO_SCREEN).then_some(page_width > screen.0)
 }
 
 fn reading(window: &Window) -> Option<bool> {
@@ -81,7 +82,7 @@ mod tests {
     fn only_a_closed_duo_waits_for_the_flip() {
         assert_eq!(open((466, 678), 382), Some(false));
         assert_eq!(open((466, 678), 951), Some(true));
-        assert_eq!(open((466, 678), 466), None); // mid-fold
+        assert_eq!(open((466, 678), 466), Some(false)); // closed, in the app
         assert_eq!(open((402, 874), 402), None); // iPhone 17 Pro
         assert_eq!(open((1032, 1376), 1032), None); // iPad
     }
