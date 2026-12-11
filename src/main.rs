@@ -4,7 +4,7 @@ use pengegave::{
     AppState, app, auto_archive, listen,
     mail::Postbud,
     migrate,
-    notify::{ApnsNotifier, DynNotifier, Push, WebPushNotifier},
+    notify::{ApnsNotifier, DynNotifier, FcmNotifier, Push, WebPushNotifier},
     now, purge,
 };
 use sqlx::postgres::PgPoolOptions;
@@ -65,7 +65,18 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             None
         }
     };
-    let notifier: DynNotifier = Arc::new(Push { web, apns });
+    // From an optional secret too: missing, pushes to the Android app are only logged.
+    let fcm = match std::env::var("FCM_SERVICE_ACCOUNT_FILE")
+        .ok()
+        .and_then(|p| std::fs::read(p).ok())
+    {
+        Some(json) => Some(FcmNotifier::new(&json, db.clone())?),
+        None => {
+            tracing::warn!("no FCM key (FCM_SERVICE_ACCOUNT_FILE): Android pushes are only logged");
+            None
+        }
+    };
+    let notifier: DynNotifier = Arc::new(Push { web, apns, fcm });
 
     let mut state = AppState::new(db, notifier, base_url);
     match std::env::var("EMAIL_HASH_KEY") {
@@ -85,6 +96,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         });
     }
     state.apple_app_id = std::env::var("APPLE_APP_ID").ok();
+    state.android_cert_sha256 = std::env::var("ANDROID_CERT_SHA256").ok();
     let purge_db = state.db.clone();
     tokio::spawn(async move {
         let mut tick = tokio::time::interval(std::time::Duration::from_secs(60 * 60));

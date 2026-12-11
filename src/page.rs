@@ -26,6 +26,7 @@ pub fn router(limit: &crate::Limit) -> Router<AppState> {
         .route("/motiv/{file}", get(motif))
         .route("/", get(|| async { Redirect::to("/app") }))
         .route("/.well-known/apple-app-site-association", get(aasa))
+        .route("/.well-known/assetlinks.json", get(assetlinks))
         .route("/app/skann", get(scan_help))
         .merge(
             Router::new()
@@ -47,6 +48,26 @@ async fn aasa(State(s): State<AppState>) -> Response {
         "appIDs": [id],
         "components": [{ "/": "/g/*" }, { "/": "/app" }, { "/": "/app/*" }],
     }] } }))
+    .into_response()
+}
+
+/// Package name of the Android app (`native/tauri.android.conf.json`).
+const ANDROID_PACKAGE: &str = "eu.pengegave.app";
+
+/// Android App Links: with the app installed, gift links and the giver app open in it.
+async fn assetlinks(State(s): State<AppState>) -> Response {
+    let Some(certs) = s.android_cert_sha256 else {
+        return StatusCode::NOT_FOUND.into_response();
+    };
+    let certs: Vec<&str> = certs.split(',').map(str::trim).collect();
+    axum::Json(serde_json::json!([{
+        "relation": ["delegate_permission/common.handle_all_urls"],
+        "target": {
+            "namespace": "android_app",
+            "package_name": ANDROID_PACKAGE,
+            "sha256_cert_fingerprints": certs,
+        },
+    }]))
     .into_response()
 }
 

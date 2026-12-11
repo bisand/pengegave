@@ -5,3 +5,6 @@
 *.private
 /native/target
 /native/gen/schemas
+*.jks
+*.keystore
+keystore.properties

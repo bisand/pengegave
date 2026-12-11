@@ -55,9 +55,12 @@ spec:
             - { name: APNS_KEY_FILE, value: /apns/key.p8 }
             - name: APNS_KEY_ID
               valueFrom: { secretKeyRef: { name: apns, key: key-id, optional: true } }
+            # Push to the Android app (FCM). Without the `fcm` secret these pushes are only logged.
+            - { name: FCM_SERVICE_ACCOUNT_FILE, value: /fcm/service-account.json }
           volumeMounts:
             - { name: vapid, mountPath: /vapid, readOnly: true }
             - { name: apns, mountPath: /apns, readOnly: true }
+            - { name: fcm, mountPath: /fcm, readOnly: true }
           readinessProbe:
             httpGet: { path: /healthz, port: http }
             periodSeconds: 5
@@ -80,6 +83,11 @@ spec:
           secret: { secretName: vapid }
         - name: apns
           secret: { secretName: apns, optional: true, items: [{ key: key.p8, path: key.p8 }] }
+        - name: fcm
+          secret:
+            secretName: fcm
+            optional: true
+            items: [{ key: service-account.json, path: service-account.json }]
 ---
 apiVersion: policy/v1
 kind: PodDisruptionBudget

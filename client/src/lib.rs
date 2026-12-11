@@ -45,15 +45,16 @@ fn push() {
     {
         return;
     }
-    // The iOS app's WebView has no Web Push; the app itself asks iOS (see native/).
+    // The iOS and Android apps' WebViews have no Web Push; the app itself asks the
+    // system (APNs, FCM; see native/) and puts the token in a cookie.
     let cookies = window
         .document()
         .and_then(|d| d.dyn_into::<web_sys::HtmlDocument>().ok())
         .and_then(|d| d.cookie().ok())
         .unwrap_or_default();
     let has = |c: &str| cookies.split(';').any(|kv| kv.trim().starts_with(c));
-    if has("app=ios") {
-        if let Some(button) = element("push").filter(|_| !has("apns=")) {
+    if has("app=ios") || has("app=android") {
+        if let Some(button) = element("push").filter(|_| !has("apns=") && !has("fcm=")) {
             let _ = button.remove_attribute("hidden");
             let on_tap = Closure::<dyn FnMut()>::new(|| {
                 if let Some(w) = web_sys::window() {

@@ -26,7 +26,7 @@ cargo run                                    # http://localhost:3000, migrates a
 ./scripts/build-client.sh                    # after changing client/: rebuilds static/pkg (commit it)
 ```
 
-Env: `DATABASE_URL`, `BASE_URL` (put into QR codes), `LISTEN_ADDR`, `DB_MAX_CONNECTIONS`, `VAPID_KEY_FILE` (P-256 PEM; unset = pushes are only logged), `VAPID_SUBJECT`, `EMAIL_HASH_KEY` (≥32 chars, never rotate), `POSTBUD_URL` + `POSTBUD_KEY` (unset = login codes are only logged), `MAIL_FROM` (bare address), `APPLE_APP_ID` (`TEAMID.bundle.id`; unset = no AASA file, no Universal Links), `APNS_KEY_FILE` + `APNS_KEY_ID` (.p8 key; with `APPLE_APP_ID` enables iOS pushes, else logged), `APNS_SANDBOX=1` (Xcode builds).
+Env: `DATABASE_URL`, `BASE_URL` (put into QR codes), `LISTEN_ADDR`, `DB_MAX_CONNECTIONS`, `VAPID_KEY_FILE` (P-256 PEM; unset = pushes are only logged), `VAPID_SUBJECT`, `EMAIL_HASH_KEY` (≥32 chars, never rotate), `POSTBUD_URL` + `POSTBUD_KEY` (unset = login codes are only logged), `MAIL_FROM` (bare address), `APPLE_APP_ID` (`TEAMID.bundle.id`; unset = no AASA file, no Universal Links), `ANDROID_CERT_SHA256` (signing cert fingerprints, comma-separated; unset = no assetlinks.json, no App Links), `APNS_KEY_FILE` + `APNS_KEY_ID` (.p8 key; with `APPLE_APP_ID` enables iOS pushes, else logged), `APNS_SANDBOX=1` (Xcode builds), `FCM_SERVICE_ACCOUNT_FILE` (Firebase service account JSON; unset = Android pushes are only logged).
 
 ## Layout
 
@@ -35,9 +35,9 @@ Env: `DATABASE_URL`, `BASE_URL` (put into QR codes), `LISTEN_ADDR`, `DB_MAX_CONN
 - `src/app.rs` – giver PWA `/app`: server-rendered pages, form posts, device cookie, PWA assets
 - `client/` – Rust/WASM: registers `sw.js`, the "Slå på varsler" button, push subscription; `net.rs` gives slow/offline feedback (form posts via fetch) on the app and the gift page; `duo.rs` makes a closed iPhone Duo open a waiting gift by unfolding
 - `static/` – `sw.js`, `boot.js`, icon, built `pkg/`; embedded into the binary
-- `src/notify.rs` – `Notifier` trait, `WebPushNotifier` (VAPID), `ApnsNotifier` (iOS app; token from the app's `apns` cookie), `Push` (both), `LogNotifier`
+- `src/notify.rs` – `Notifier` trait, `WebPushNotifier` (VAPID), `ApnsNotifier` (iOS app; token from the app's `apns` cookie), `FcmNotifier` (Android app; `fcm` cookie), `Push` (all three), `LogNotifier`
 - `src/login.rs` – email + eight-character code login, account merging; `src/mail.rs` – `Mailer` (postbud, log)
-- `native/` – Tauri 2 iOS shell around `/app` (own Cargo workspace): routing, in-app QR scan, Universal Links; see `native/README.md`
+- `native/` – Tauri 2 iOS and Android shell around `/app` (own Cargo workspace): routing, in-app QR scan, Universal Links / App Links; see `native/README.md`
 - `deploy/` – Kustomize for the Hetzner cluster (CNPG Postgres, Deployment, Ingress); Flux applies it
 - `src/design.rs` – occasions, gift papers, card sizes; the printable card as SVG and PDF (svg2pdf, embedded Fraunces Soft fonts)
 - `src/token.rs` – gift tokens, device secrets, hashing
@@ -47,5 +47,5 @@ Env: `DATABASE_URL`, `BASE_URL` (put into QR codes), `LISTEN_ADDR`, `DB_MAX_CONN
 ## Next up
 
 1. Real-device push test (Android Chrome; iPhone from the home screen) once deployed.
-2. Native shells: iOS in `native/` (see its README, and `docs/APP_STORE.md` for the submission checklist); still missing Android.
-3. Check that plain `vipps://` opens Vipps from Chrome on Android (works on iPhone). Pre-filled number or amount is not possible: see "Overgangen til Vipps" in docs/ARCHITECTURE.md.
+2. Native shells: iOS in `native/` (see its README, and `docs/APP_STORE.md` for the submission checklist). Android builds and runs in the emulator, with FCM push; before Play it needs the Firebase project (`google-services.json`, `fcm` secret), signing and `docs/PLAY_STORE.md`.
+3. Check that plain `vipps://` opens Vipps from Chrome and from the Android app on a phone with Vipps (works on iPhone; the Android app fires the intent, checked in the emulator without Vipps). Pre-filled number or amount is not possible: see "Overgangen til Vipps" in docs/ARCHITECTURE.md.

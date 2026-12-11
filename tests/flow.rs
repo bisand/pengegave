@@ -26,6 +26,7 @@ impl Notifier for Recorder {
         let to = match target {
             PushTarget::Web { endpoint, .. } => endpoint.clone(),
             PushTarget::Apns(token) => format!("apns:{token}"),
+            PushTarget::Fcm(token) => format!("fcm:{token}"),
         };
         self.0.lock().unwrap().push((to, gift_id.to_string()));
     }
@@ -1049,6 +1050,33 @@ async fn apple_app_site_association(db: PgPool) {
 }
 
 #[sqlx::test]
+async fn android_asset_links(db: PgPool) {
+    let path = "/.well-known/assetlinks.json";
+    let mut state = AppState::new(db, Arc::new(Recorder::default()), "https://pengegave.eu");
+    let (st, _) = page(&app(state.clone()), path, None).await;
+    assert_eq!(st, StatusCode::NOT_FOUND);
+
+    state.android_cert_sha256 = Some("AA:BB, CC:DD".into());
+    let res = app(state)
+        .oneshot(Request::get(path).body(Body::empty()).unwrap())
+        .await
+        .unwrap();
+    assert_eq!(res.status(), StatusCode::OK);
+    assert_eq!(res.headers()[header::CONTENT_TYPE], "application/json");
+    let body = res.into_body().collect().await.unwrap().to_bytes();
+    let v: Value = serde_json::from_slice(&body).unwrap();
+    assert_eq!(
+        v[0]["relation"][0],
+        "delegate_permission/common.handle_all_urls"
+    );
+    assert_eq!(v[0]["target"]["package_name"], "eu.pengegave.app");
+    assert_eq!(
+        v[0]["target"]["sha256_cert_fingerprints"],
+        serde_json::json!(["AA:BB", "CC:DD"])
+    );
+}
+
+#[sqlx::test]
 async fn scan_link_and_browser_help(db: PgPool) {
     let (app, _) = setup(db);
     let (_, home) = page(&app, "/app", None).await;
@@ -1569,7 +1597,7 @@ async fn opened_gifts_are_received_by_the_opener(db: PgPool) {
 }
 
 #[sqlx::test]
-async fn ios_app_token_from_cookie_gets_the_push(db: PgPool) {
+async fn app_tokens_from_cookies_get_the_push(db: PgPool) {
     let (app, rec) = setup(db);
     let gift = |bearer: String| {
         let app = app.clone();
@@ -1593,24 +1621,35 @@ async fn ios_app_token_from_cookie_gets_the_push(db: PgPool) {
         let (_, d) = call(&app, "POST", "/api/devices", None, None).await;
         d["bearer"].as_str().unwrap().to_string()
     };
-    let visit = |bearer: &str, apns: &str| {
+    let visit = |bearer: &str, cookie: &str| {
         Request::get("/app")
-            .header(header::COOKIE, format!("pg_enhet={bearer}; apns={apns}"))
+            .header(header::COOKIE, format!("pg_enhet={bearer}; {cookie}"))
             .body(Body::empty())
             .unwrap()
     };
     let token = "ab".repeat(32);
-    let (old, phone) = (new().await, new().await);
+    let fcm = "dQw4w9WgXcQ:APA91bH-x_".repeat(6);
+    let (old, phone, android) = (new().await, new().await, new().await);
     // Logged in as someone else earlier on the same phone, then here: only the latest keeps it.
-    send(&app, visit(&old, &token)).await;
-    send(&app, visit(&phone, &token)).await;
-    send(&app, visit(&phone, "not-hex")).await; // ignored, the good one stays
+    send(&app, visit(&old, &format!("apns={token}"))).await;
+    send(&app, visit(&phone, &format!("apns={token}"))).await;
+    send(&app, visit(&phone, "apns=not-hex")).await; // ignored, the good one stays
+    send(&app, visit(&old, &format!("fcm={fcm}"))).await;
+    send(&app, visit(&android, &format!("fcm={fcm}"))).await;
+    send(&app, visit(&android, "fcm=no<html>")).await;
     let (_, tok_old) = gift(old).await;
     let (id, tok) = gift(phone).await;
+    let (id_a, tok_a) = gift(android).await;
     form(&app, &format!("/g/{tok_old}/open"), None, "").await;
     form(&app, &format!("/g/{tok}/open"), None, "").await;
-    assert_eq!(rec.endpoints(), [format!("apns:{token}")]);
-    assert_eq!(rec.0.lock().unwrap()[0].1, id);
+    form(&app, &format!("/g/{tok_a}/open"), None, "").await;
+    assert_eq!(
+        rec.endpoints(),
+        [format!("apns:{token}"), format!("fcm:{fcm}")]
+    );
+    let sent = rec.0.lock().unwrap().clone();
+    assert_eq!(sent[0].1, id);
+    assert_eq!(sent[1].1, id_a);
 }
 
 #[sqlx::test]

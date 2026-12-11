@@ -3,7 +3,7 @@ name = "pengegave-app"
 version = "0.1.0"
 edition = "2024"
 license = "MIT"
-description = "Native iOS shell around the pengegave.eu giver app"
+description = "Native iOS and Android shell around the pengegave.eu giver app"
 
 # Not part of the server workspace: different targets and a large dependency tree.
 [workspace]
@@ -22,8 +22,10 @@ serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 tauri-plugin-deep-link = "2"
 
-[target.'cfg(target_os = "ios")'.dependencies]
+[target.'cfg(any(target_os = "ios", target_os = "android"))'.dependencies]
 tauri-plugin-barcode-scanner = "2"
+
+[target.'cfg(target_os = "ios")'.dependencies]
 # Native scroll bounce and pull-to-refresh on the WKWebView (same versions as wry).
 objc2 = "0.6"
 objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSObject", "NSData", "NSDictionary", "NSString", "NSError", "NSHTTPCookie"] }

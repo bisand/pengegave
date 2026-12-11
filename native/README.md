@@ -1,4 +1,4 @@
-# Pengegave for iOS
+# Pengegave for iOS and Android
 
 A Tauri 2 shell around the giver app at https://pengegave.eu/app. No JavaScript of our own:
 `src/lib.rs` decides where each navigation goes.
@@ -113,6 +113,125 @@ done
 `stat`), system boot time (`systemUptime`) and active keyboards. After adding a dependency, check
 again with `nm -u` / `strings` on the built `Pengegave.debug.dylib`.
 
-## Not done yet
+## Android
 
-- Android.
+Same shell, same `src/lib.rs`. `gen/android` (the Gradle project) is committed; the package
+name is `eu.pengegave.app`, set in `tauri.android.conf.json` (iOS keeps `eu.pengegave.ios`).
+Store answers and the release checklist: `docs/PLAY_STORE.md`.
+
+What works as on iOS:
+
+- **Routing**: pengegave.eu stays in the WebView, everything else (`vipps://`, other sites)
+  goes to the system through the opener plugin (an `ACTION_VIEW` intent), from a thread of its
+  own: on Android the navigation callback runs on the UI thread, which the opener needs too.
+  Checked in the emulator: `https://` opens Chrome; `vipps://` fires the intent, which nothing
+  resolves without Vipps installed (then the tap does nothing, as on iOS). Whether Vipps
+  claims `vipps://` on Android needs a phone with Vipps.
+- **"Skann QR-kode"**: the barcode-scanner plugin's Kotlin side (CameraX + ML Kit), driven from
+  Rust as on iOS. Android asks for the camera on the first scan (`requestPermissions`).
+- **App Links**: `https://pengegave.eu/g/*` and `/app*` open in the app once the server serves
+  `/.well-known/assetlinks.json` with the signing certificate's SHA-256 (`ANDROID_CERT_SHA256`,
+  comma-separated; unset = 404). The deep-link plugin writes the `autoVerify` intent filter
+  into `AndroidManifest.xml` on every build.
+- **Haptics**: the web client's `navigator.vibrate`, which Android WebView supports (the
+  scanner plugin adds the `VIBRATE` permission). No `/app/haptikk` round trip as on iOS.
+- **Back**: the system back gesture goes back in the WebView (Tauri's activity).
+
+Not there yet:
+
+- **Push end to end.** FCM is built in (see "Push on Android" below) but needs the Firebase
+  project's `google-services.json` and the server's service account key before a push can
+  arrive. Tested so far without them: the permission flow and opening a tapped push.
+- **Pull-to-refresh.** Would need a `SwipeRefreshLayout` around the WebView in Kotlin.
+
+### Toolchain
+
+Installed on this Mac without Android Studio:
+
+```sh
+brew install openjdk@17 android-commandlinetools      # the temurin cask needs sudo
+export JAVA_HOME=/opt/homebrew/opt/openjdk@17/libexec/openjdk.jdk/Contents/Home
+export ANDROID_HOME=~/Library/Android/sdk NDK_HOME=~/Library/Android/sdk/ndk/29.0.14206865
+yes | sdkmanager --sdk_root=$ANDROID_HOME --licenses
+sdkmanager --sdk_root=$ANDROID_HOME "cmdline-tools;latest" "platform-tools" "platforms;android-37.0" \
+  "build-tools;37.0.0" "ndk;29.0.14206865" "emulator" "system-images;android-36;google_apis_playstore;arm64-v8a"
+$ANDROID_HOME/cmdline-tools/latest/bin/avdmanager create avd -n pengegave \
+  -k "system-images;android-36;google_apis_playstore;arm64-v8a" -d pixel_8
+rustup target add aarch64-linux-android armv7-linux-androideabi i686-linux-android x86_64-linux-android
+```
+
+Put the three exports in your shell profile; `cargo tauri android` needs them.
+
+### Run
+
+```sh
+cd native
+~/Library/Android/sdk/emulator/emulator -avd pengegave &    # or plug in a phone with USB debugging
+cargo tauri android dev                                     # builds, installs and starts it
+cargo tauri android build --debug --apk --target aarch64    # just the .apk
+adb install -r gen/android/app/build/outputs/apk/universal/debug/app-universal-debug.apk
+adb shell am start -a android.intent.action.VIEW -d https://pengegave.eu/g/<token>   # a gift link
+cargo tauri android build --aab                             # release bundle for Play (needs signing)
+```
+
+The emulator's camera shows a test pattern, so the scanner opens but never reads a code; test
+scanning on a phone. `adb exec-out screencap` shows the camera area black; `adb emu screenrecord
+screenshot out.png` captures it. The launcher caches icons: after changing the icon, clear it
+with `adb shell pm clear com.google.android.apps.nexuslauncher`.
+
+To test App Links before the server knows the signing key, approve the domain by hand:
+`adb shell pm set-app-links-user-selection --user 0 --package eu.pengegave.app true pengegave.eu`.
+Debug builds allow WebView debugging: `adb forward tcp:9333 localabstract:webview_devtools_remote_$(adb shell pidof eu.pengegave.app)`,
+then `chrome://inspect` or the DevTools protocol on port 9333.
+
+### Icon
+
+Android draws adaptive icons: a foreground layer on a background colour, cut to the
+launcher's shape. The foreground is `icons/app-icon.svg` shrunk to 66 % so the banknote stays
+inside the round mask; the background is `#0f5c45`. To regenerate, put this next to a copy of
+the SVG and run `cargo tauri icon <dir>/m.json -o <dir>/out`, then copy
+`<dir>/out/android/*` into `gen/android/app/src/main/res/`:
+
+```json
+{ "default": "app-icon.svg", "bg_color": "#0f5c45", "android_fg": "fg.svg" }
+```
+
+`fg.svg` is `<svg viewBox="0 0 512 512"><svg x="87" y="87" width="338" height="338"
+viewBox="0 0 512 512">…the inside of app-icon.svg…</svg></svg>`. (`android_fg_scale` does not
+shrink SVGs.) Never run `cargo tauri icon` straight into `icons/` for Android: it rewrites the
+iOS icons too.
+
+### Push on Android (FCM)
+
+Android WebView has no Web Push (no `PushManager`, no `Notification`), so the app uses
+Firebase Cloud Messaging, Android's counterpart to APNs, the same way the iOS shell uses APNs:
+
+- `MainActivity` sets the `app=android` cookie before the first page loads; the web client then
+  sends «Slå på varsler» to `/app/varsler`, which the shell catches (`push::ask` in
+  `src/lib.rs`) and hands to `PushPlugin` in `gen/android/app/src/main/java/eu/pengegave/app/Push.kt`.
+- `PushPlugin` asks for `POST_NOTIFICATIONS` (Android 13+), or opens the app's notification
+  settings if Android asked before. A gift page asks once, as on iOS.
+- With permission, it fetches the FCM token on every launch and puts it in the `fcm` cookie;
+  the server stores it on the device the `pg_enhet` cookie names (`device.fcm_token`).
+- The server (`FcmNotifier` in `src/notify.rs`) sends through the FCM HTTP v1 API with a
+  service account key: the same fixed text as APNs and `data: {gift_id}`, nothing personal.
+  A token FCM calls `UNREGISTERED` is cleared.
+- Android shows the push itself while the app is in the background; `PushService` shows it
+  while the app is open. A tap opens `/app/gave/{gift_id}`, from a cold start too (the shell
+  starts the window on it, `push::pending`).
+- Only `firebase-messaging` is added (no Analytics, no Crashlytics).
+
+Without `gen/android/app/google-services.json` the app builds and runs with push off
+(`FirebaseApp` is not set up, `Push.register` does nothing). To turn it on:
+
+1. Create a Firebase project (console.firebase.google.com; Google Analytics: off) and add an
+   Android app with package `eu.pengegave.app`.
+2. Download `google-services.json` into `gen/android/app/` and commit it (it is the project's
+   public config, not a secret).
+3. Project settings → Service accounts → Generate new private key. Put it on the server as
+   the `fcm` secret (`deploy/kustomization.yaml`); `FCM_SERVICE_ACCOUNT_FILE` points at it.
+   Unset or missing, Android pushes are only logged.
+
+Test on the emulator (its Play image has Google Play services): allow notifications, open a
+gift you gave from another device, and watch the notification; then tap it with the app
+closed. The server logs `FCM push failed` with Google's answer if something is off.

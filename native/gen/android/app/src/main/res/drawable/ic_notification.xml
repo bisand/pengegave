@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Status bar icon: the banknote from icons/app-icon.svg, one colour, with the ribbon cut out. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp" android:height="24dp"
+    android:viewportWidth="512" android:viewportHeight="512">
+    <path android:fillColor="#FFFFFFFF" android:fillType="evenOdd"
+        android:pathData="M46,180 Q256,262 466,180 L466,392 Q256,310 46,392 Z M230,200 L282,200 L282,380 L230,380 Z" />
+</vector>
