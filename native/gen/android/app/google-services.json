@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "779225982367",
+    "project_id": "pengegave",
+    "storage_bucket": "pengegave.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:779225982367:android:fd4ec56a5a7bf7f7be49aa",
+        "android_client_info": {
+          "package_name": "eu.pengegave.app"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyCkdXT54ZpqqUtdUZXD6fVwBNGpp5AGncM"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}
