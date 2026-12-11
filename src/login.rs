@@ -16,10 +16,12 @@ use crate::{
 const CODE_TTL: i64 = 15 * 60;
 const MAX_ATTEMPTS: i32 = 5;
 /// One code per device per minute; requests per IP are limited in the router.
-/// There is deliberately no limit per address: anything that blocks an address after
-/// too many tries or requests lets a stranger lock its owner out. Instead each code is
-/// strong enough that guessing is hopeless: 32^8 ≈ 10^12 codes and 5 tries each.
+/// Wrong guesses never block an address: each code is strong enough that guessing is
+/// hopeless (32^8 ≈ 10^12 codes and 5 tries each).
 const RESEND_AFTER: i64 = 60;
+/// Codes mailed to one address per hour, so nobody can flood an inbox from many IPs.
+/// The trade-off: a stranger can spend an address's hour, and its owner then waits.
+const MAILS_PER_HOUR: i64 = 10;
 /// Crockford base32: no I, L, O or U, so a code survives being read aloud or retyped.
 const ALPHABET: &[u8; 32] = b"0123456789ABCDEFGHJKMNPQRSTVWXYZ";
 
@@ -97,6 +99,23 @@ pub async fn start(s: &AppState, dev: &Device, email: &str) -> ApiResult<()> {
     if mine {
         return Err(ApiError::TooMany("wait before asking for another code"));
     }
+    let mailed: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*) FROM login_mail WHERE email_hash = $1 AND sent_at > $2",
+    )
+    .bind(&hash)
+    .bind(t - 3600)
+    .fetch_one(&s.db)
+    .await?;
+    if mailed >= MAILS_PER_HOUR {
+        return Err(ApiError::TooMany(
+            "too many codes to this address, wait a while",
+        ));
+    }
+    sqlx::query("INSERT INTO login_mail (email_hash, sent_at) VALUES ($1, $2)")
+        .bind(&hash)
+        .bind(t)
+        .execute(&s.db)
+        .await?;
     let code = new_code();
     sqlx::query(
         "INSERT INTO login_code (device_id, email_hash, code_hash, attempts, created_at, expires_at) \

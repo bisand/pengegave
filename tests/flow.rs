@@ -109,6 +109,20 @@ async fn device(app: &axum::Router, name: &str) -> String {
     bearer
 }
 
+/// Opens a gift through the API as a new device, as a recipient's phone would.
+async fn open(app: &axum::Router, tok: &str) -> (StatusCode, Value) {
+    let (_, dev) = call(app, "POST", "/api/devices", None, None).await;
+    let bearer = dev["bearer"].as_str().unwrap().to_string();
+    call(
+        app,
+        "POST",
+        &format!("/api/g/{tok}/open"),
+        Some(&bearer),
+        None,
+    )
+    .await
+}
+
 #[sqlx::test]
 async fn full_gift_flow(db: PgPool) {
     let (app, rec) = setup(db);
@@ -138,13 +152,18 @@ async fn full_gift_flow(db: PgPool) {
     assert_eq!(public["message"], Value::Null);
 
     // Opening twice notifies once.
-    let (st, opened) = call(&app, "POST", &format!("/api/g/{tok}/open"), None, None).await;
+    let (st, opened) = open(&app, tok).await;
     assert_eq!(st, StatusCode::OK);
     assert_eq!(opened["status"], "opened");
     assert_eq!(opened["amount_nok"], 500);
     assert_eq!(opened["from"], json!(["Ola"]));
     assert_eq!(opened["wrapping"], "gull");
-    call(&app, "POST", &format!("/api/g/{tok}/open"), None, None).await;
+    // Someone else with the link learns nothing: not by opening again, not without a device.
+    let (st, other) = open(&app, tok).await;
+    assert_eq!(st, StatusCode::CONFLICT);
+    assert_eq!(other.get("amount_nok"), None);
+    let (st, _) = call(&app, "POST", &format!("/api/g/{tok}/open"), None, None).await;
+    assert_eq!(st, StatusCode::UNAUTHORIZED);
     assert_eq!(rec.0.lock().unwrap().len(), 1);
     assert_eq!(rec.0.lock().unwrap()[0].1, id);
 
@@ -160,8 +179,11 @@ async fn full_gift_flow(db: PgPool) {
     assert_eq!(sent["status"], "sent");
     assert_eq!(sent["total_nok"], 500);
 
-    let (_, public) = call(&app, "GET", &format!("/api/g/{tok}"), None, None).await;
+    // The giver still sees it; a stranger with the link does not.
+    let (_, public) = call(&app, "GET", &format!("/api/g/{tok}"), Some(&bearer), None).await;
     assert_eq!(public["status"], "sent");
+    let (st, _) = call(&app, "GET", &format!("/api/g/{tok}"), None, None).await;
+    assert_eq!(st, StatusCode::CONFLICT);
 }
 
 #[sqlx::test]
@@ -272,7 +294,7 @@ async fn spleis_flow(db: PgPool) {
     assert_eq!(st, StatusCode::NOT_FOUND);
 
     // Opening notifies every giver and closes the spleis.
-    let (_, opened) = call(&app, "POST", &format!("/api/g/{tok}/open"), None, None).await;
+    let (_, opened) = open(&app, tok).await;
     assert_eq!(opened["amount_nok"], 600);
     // Organizer first; the rest by join time (seconds), then name.
     assert_eq!(opened["from"][0], "Ola");
@@ -370,6 +392,20 @@ async fn auth_and_ownership(db: PgPool) {
     )
     .await;
     assert_eq!(st, StatusCode::NOT_FOUND);
+
+    // Names are one line: they end up in mail subjects.
+    let (st, _) = call(
+        &app,
+        "POST",
+        "/api/gifts",
+        Some(a),
+        Some(
+            json!({"recipient_label": "Ola\r\nBcc: x@example.no", "from_label": "Kari",
+            "amount_nok": 100, "theme": "bursdag"}),
+        ),
+    )
+    .await;
+    assert_eq!(st, StatusCode::BAD_REQUEST);
 }
 
 #[sqlx::test]
@@ -389,7 +425,7 @@ async fn locked_gift_cannot_open(db: PgPool) {
     .await;
     let tok = g["token"].as_str().unwrap();
 
-    let (st, _) = call(&app, "POST", &format!("/api/g/{tok}/open"), None, None).await;
+    let (st, _) = open(&app, tok).await;
     assert_eq!(st, StatusCode::FORBIDDEN);
     assert!(rec.0.lock().unwrap().is_empty());
 }
@@ -755,7 +791,7 @@ async fn email_login_joins_devices(db: PgPool) {
     // Opening pushes to every device on the account.
     let (_, list) = call(&app, "GET", "/api/gifts", Some(&phone), None).await;
     let tok = list[0]["token"].as_str().unwrap();
-    call(&app, "POST", &format!("/api/g/{tok}/open"), None, None).await;
+    open(&app, tok).await;
     assert_eq!(
         rec.endpoints(),
         [
@@ -1082,7 +1118,7 @@ async fn archive_delete_and_auto_archive(db: PgPool) {
             .as_str()
             .unwrap()
             .to_string();
-        call(&app, "POST", &format!("/api/g/{tok}/open"), None, None).await;
+        open(&app, &tok).await;
         form(&app, &format!("/app/gave/{id}/sendt"), Some(&me), "").await;
     }
     form(
@@ -1282,6 +1318,34 @@ async fn wrong_guesses_never_lock_out_the_owner(db: PgPool) {
     )
     .await;
     assert_eq!(st, StatusCode::NO_CONTENT);
+}
+
+#[sqlx::test]
+async fn login_codes_per_address_are_capped(db: PgPool) {
+    let mail = Arc::new(Mailbox::default());
+    let mut state = AppState::new(db, Arc::new(Recorder::default()), "https://pengegave.eu");
+    state.mailer = mail.clone();
+    // Each sender from its own address, so only the per-address cap applies.
+    let mut statuses = Vec::new();
+    for i in 0..11u8 {
+        let app = app_from(state.clone(), [10, 0, 0, i]);
+        let dev = device(&app, "x").await;
+        let (st, _) = call(
+            &app,
+            "POST",
+            "/api/login",
+            Some(&dev),
+            Some(json!({"email": "Ola@example.no"})),
+        )
+        .await;
+        statuses.push(st);
+    }
+    assert!(
+        statuses[..10].iter().all(|s| *s == StatusCode::NO_CONTENT),
+        "{statuses:?}"
+    );
+    assert_eq!(statuses[10], StatusCode::TOO_MANY_REQUESTS);
+    assert_eq!(mail.0.lock().unwrap().len(), 10);
 }
 
 #[sqlx::test]

@@ -51,6 +51,9 @@ pub struct AppState {
     pub email_key: std::sync::Arc<[u8]>,
     /// "TEAMID.bundle.id" of the iOS app, for Universal Links. None = no AASA file.
     pub apple_app_id: Option<String>,
+    /// Open event streams per client IP on this replica, for [`api`]'s cap.
+    pub streams:
+        std::sync::Arc<std::sync::Mutex<std::collections::HashMap<std::net::IpAddr, usize>>>,
 }
 
 impl AppState {
@@ -65,6 +68,7 @@ impl AppState {
             mailer: std::sync::Arc::new(LogMailer),
             email_key: std::sync::Arc::from(&b"dev-only-email-key"[..]),
             apple_app_id: None,
+            streams: Default::default(),
         }
     }
 
@@ -202,8 +206,8 @@ pub async fn migrate(db: &PgPool) -> Result<(), sqlx::migrate::MigrateError> {
     sqlx::migrate!("./migrations").run(db).await
 }
 
-/// Deletes unsent gifts past `purge_after` (contributions cascade) and expired login
-/// codes. Sent gifts stay until their givers delete them from the archive.
+/// Deletes unsent gifts past `purge_after` (contributions cascade), expired login
+/// codes and the hour-old login mail log. Sent gifts stay until their givers delete them from the archive.
 /// Idempotent, so every replica may run it. Returns the number of gifts deleted.
 pub async fn purge(db: &PgPool, now: i64) -> Result<u64, sqlx::Error> {
     let gifts = sqlx::query("DELETE FROM gift WHERE purge_after < $1 AND status <> 'sent'")
@@ -213,6 +217,10 @@ pub async fn purge(db: &PgPool, now: i64) -> Result<u64, sqlx::Error> {
         .rows_affected();
     sqlx::query("DELETE FROM login_code WHERE expires_at < $1")
         .bind(now)
+        .execute(db)
+        .await?;
+    sqlx::query("DELETE FROM login_mail WHERE sent_at < $1")
+        .bind(now - 3600)
         .execute(db)
         .await?;
     // Anonymous accounts that never made, joined or opened a gift in 30 days: nothing to keep.

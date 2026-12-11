@@ -249,7 +249,9 @@ og vi flytter aldri penger.</p>\
 <li>Gaver som aldri blir sendt, slettes etter ett år.</li>\
 <li>Sendte gaver ligger i arkivet ditt til du sletter dem.</li>\
 <li>En enhet uten gaver og uten innlogging slettes etter 30 dager.</li>\
-<li>Innloggingskoder slettes når de går ut, etter 15 minutter.</li></ul>\
+<li>Innloggingskoder slettes når de går ut, etter 15 minutter.</li>\
+<li>For å hindre at noen fyller en innboks med koder, husker vi i én time hvor mange koder \
+som er sendt til en adresse, som den samme kodede verdien.</li></ul>\
 <h2>Hvor</h2>\
 <p>Opplysningene ligger på servere hos Hetzner i Falkenstein i Tyskland.</p>\
 <h2>Grunnlag og rettigheter</h2>\
