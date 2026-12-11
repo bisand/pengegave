@@ -1,0 +1,33 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "pengegave",
+      "runtimeExecutable": "cargo",
+      "runtimeArgs": [
+        "run",
+        "-q"
+      ],
+      "env": {
+        "DATABASE_URL": "postgres://pengegave:pengegave@localhost:55432/pengegave_net",
+        "LISTEN_ADDR": "127.0.0.1:3000",
+        "BASE_URL": "http://localhost:3000"
+      },
+      "port": 3000
+    },
+    {
+      "name": "site",
+      "runtimeExecutable": "python3",
+      "runtimeArgs": [
+        "-m",
+        "http.server",
+        "4321",
+        "-d",
+        "site",
+        "-b",
+        "127.0.0.1"
+      ],
+      "port": 4321
+    }
+  ]
+}
