@@ -81,7 +81,8 @@ class PushPlugin(private val activity: Activity) : Plugin(activity) {
 
     /** A tapped push while the app runs. */
     override fun onNewIntent(intent: Intent) {
-        take(intent)?.let { webView?.loadUrl(it) }
+        val webView = webView ?: return // not up yet: `pending` takes it from activity.intent
+        take(intent)?.let { webView.loadUrl(it) }
     }
 
     /** A tapped push that launched the app: the shell asks once its window is up, or its
@@ -145,7 +146,11 @@ class PushPlugin(private val activity: Activity) : Plugin(activity) {
 /** Android shows pushes itself while the app is in the background; this covers the
  *  foreground and token changes. */
 class PushService : FirebaseMessagingService() {
-    override fun onNewToken(token: String) = Push.cookie("fcm", token)
+    // Firebase makes a token before the user allows notifications; the cookie tells the web
+    // client push is on, so set it only once it is (else Push.register does).
+    override fun onNewToken(token: String) {
+        if (NotificationManagerCompat.from(this).areNotificationsEnabled()) Push.cookie("fcm", token)
+    }
 
     override fun onMessageReceived(message: RemoteMessage) {
         val id = message.data[Push.EXTRA] ?: return

@@ -139,9 +139,6 @@ What works as on iOS:
 
 Not there yet:
 
-- **Push end to end.** FCM is built in (see "Push on Android" below) but needs the Firebase
-  project's `google-services.json` and the server's service account key before a push can
-  arrive. Tested so far without them: the permission flow and opening a tapped push.
 - **Pull-to-refresh.** Would need a `SwipeRefreshLayout` around the WebView in Kotlin.
 
 ### Toolchain
@@ -232,6 +229,10 @@ Without `gen/android/app/google-services.json` the app builds and runs with push
    the `fcm` secret (`deploy/kustomization.yaml`); `FCM_SERVICE_ACCOUNT_FILE` points at it.
    Unset or missing, Android pushes are only logged.
 
-Test on the emulator (its Play image has Google Play services): allow notifications, open a
-gift you gave from another device, and watch the notification; then tap it with the app
-closed. The server logs `FCM push failed` with Google's answer if something is off.
+Checked against production in the emulator (its Play image has Google Play services): a gift
+opened from another device shows «Gaven din er åpnet» with the app in the background, open,
+or killed, and a tap opens the gift in each case. To repeat: allow notifications, give a gift,
+open its `/g/` link elsewhere. To test a killed app, `adb shell run-as eu.pengegave.app kill
+<pid>` after the push arrives (Android keeps the task, recreates the activity with its old
+intent and hands the tap to `onNewIntent`). The server logs `FCM push failed` with Google's
+answer if something is off.
