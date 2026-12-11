@@ -1,0 +1,159 @@
+<!DOCTYPE html>
+<html lang="nb">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Pengegave – gi penger som en ekte gave</title>
+<meta name="description" content="Pakk inn en QR-kode i stedet for en konvolutt. Mottakeren pakker opp gaven på telefonen, du får beskjed og sender pengene selv.">
+<meta name="theme-color" content="#0c3b2e">
+<meta property="og:title" content="Pengegave – gi penger som en ekte gave">
+<meta property="og:description" content="Mottakeren pakker opp gaven på telefonen, du får beskjed og sender pengene selv.">
+<meta property="og:image" content="https://www.pengegave.eu/img/gave.webp">
+<link rel="icon" href="img/ikon.svg" type="image/svg+xml">
+<link rel="preload" href="fonts/Fraunces72ptSoft-SemiBold.otf" as="font" type="font/otf" crossorigin>
+<link rel="stylesheet" href="style.css">
+</head>
+<body class="scene">
+<header class="topp">
+  <a class="logo" href="./"><img src="img/ikon.svg" alt="" width="28" height="28"><span>Pengegave</span></a>
+  <nav>
+    <a class="vid" href="#slik">Slik virker det</a>
+    <a href="docs/">Dokumentasjon</a>
+    <a class="vid" href="https://github.com/bisand/pengegave">GitHub</a>
+    <a class="knapp liten" href="#hent">Hent appen</a>
+  </nav>
+</header>
+
+<main>
+<!-- The unwrapping, driven by scroll: the stage is pinned while the section scrolls past. -->
+<section class="hero" aria-labelledby="h-hero">
+  <div class="stage">
+    <div class="rays" aria-hidden="true"></div>
+    <h1 id="h-hero" class="hero-tittel">Pakk inn<br>penger.</h1>
+    <p class="hero-under">Gi pengegaven som noe å pakke opp, ikke bare et varsel fra banken.</p>
+    <div class="gave" aria-hidden="true">
+      <div class="kort">
+        <span class="strimmel"></span>
+        <span class="til">Til</span>
+        <span class="navn">Mormor</span>
+        <span class="belop">500 kr</span>
+        <span class="fra">fra Ola og Kari</span>
+      </div>
+      <div class="eske"><span class="band"></span></div>
+      <div class="lokk"><span class="band"></span><span class="sloyfe"></span></div>
+    </div>
+    <div class="konfetti" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
+    <p class="hero-slutt">Mottakeren pakker opp. Du får beskjed i samme øyeblikk.</p>
+    <span class="rull" aria-hidden="true">Rull for å pakke opp</span>
+  </div>
+</section>
+
+<section id="slik" class="slik" aria-labelledby="h-slik">
+  <h2 id="h-slik" class="seksjon-tittel">Slik virker det</h2>
+  <div class="slik-grid">
+    <div class="festet" aria-hidden="true">
+      <div class="telefon">
+        <img src="img/kort.webp" alt="" width="476" height="1036">
+        <img src="img/gave.webp" alt="" width="476" height="1036" loading="lazy">
+        <img src="img/oversikt.webp" alt="" width="476" height="1036" loading="lazy">
+        <img src="img/vipps.webp" alt="" width="476" height="1036" loading="lazy">
+      </div>
+    </div>
+    <ol class="steg">
+      <li>
+        <h3>Lag gaven</h3>
+        <p>Skriv hvem den er til, hvor mye du vil gi og en hilsen, og velg gavepapir. Du får et gavekort med en QR-kode som du skriver ut eller sender som lenke.</p>
+        <div class="telefon inline"><img src="img/kort.webp" alt="Gavekortet til Mormor med QR-kode, klart til utskrift" width="476" height="1036" loading="lazy"></div>
+      </li>
+      <li>
+        <h3>Mottakeren pakker opp</h3>
+        <p>Kameraet leser koden, og gaven åpnes på telefonen med animasjon og lyd. Mottakeren trenger verken app eller konto.</p>
+        <div class="telefon inline"><img src="img/gave.webp" alt="En innpakket gave til Mormor med knappen Åpne gaven" width="476" height="1036" loading="lazy"></div>
+      </li>
+      <li>
+        <h3>Du får beskjed</h3>
+        <p>Når gaven åpnes, får du et varsel. Varselet sier ingenting om navn eller beløp, bare at noe venter på deg.</p>
+        <div class="telefon inline"><img src="img/oversikt.webp" alt="Oversikten: to gaver er åpnet og venter på at pengene sendes" width="476" height="1036" loading="lazy"></div>
+      </li>
+      <li>
+        <h3>Send pengene selv</h3>
+        <p>Én knapp kopierer beløpet og åpner Vipps. Du velger mottakeren, limer inn og sender, og merker gaven som sendt.</p>
+        <div class="telefon inline"><img src="img/vipps.webp" alt="Gaven er åpnet, med knappen Send 500 kr i Vipps" width="476" height="1036" loading="lazy"></div>
+      </li>
+    </ol>
+  </div>
+</section>
+
+<section class="spleis" aria-labelledby="h-spleis">
+  <div class="bunke" aria-hidden="true">
+    <div class="konv k1"><span class="strimmel"></span><span class="til">Fra</span><span class="navn">Ola</span><span class="skjult">… kr</span></div>
+    <div class="konv k2"><span class="strimmel"></span><span class="til">Fra</span><span class="navn">Kari</span><span class="skjult">… kr</span></div>
+    <div class="konv k3"><span class="strimmel"></span><span class="til">Fra</span><span class="navn">Jonas</span><span class="skjult">… kr</span></div>
+    <p class="sum">Til sammen <strong>1 500 kr</strong></p>
+  </div>
+  <div class="spleis-tekst">
+    <h2 id="h-spleis" class="seksjon-tittel">Spleis uten å se i lommeboka til hverandre</h2>
+    <p>Del en lenke, så legger hver giver inn sitt eget beløp. Ingen ser hva de andre ga, heller ikke den som startet spleisen. Summen kommer først når gaven er åpnet.</p>
+  </div>
+</section>
+
+<section class="ikke" aria-labelledby="h-ikke">
+  <h2 id="h-ikke" class="seksjon-tittel">Det Pengegave ikke gjør</h2>
+  <p class="linje">Flytter aldri penger.</p>
+  <p class="linje">Ser aldri kontoen din.</p>
+  <p class="linje">Lagrer ikke telefonnummeret ditt.</p>
+  <p class="linje">Lagrer ikke e-postadressen din.</p>
+  <p class="linje">Ingen reklame. Ingen sporing.</p>
+  <p class="ikke-under">Pengegave er en budtjeneste: den sier fra når gaven er åpnet, og pengene sender du selv i betalingsappen du allerede bruker. Pengegave er ikke laget av eller knyttet til Vipps eller noen bank.</p>
+</section>
+
+<section class="anledning" aria-labelledby="h-anl">
+  <h2 id="h-anl" class="seksjon-tittel">Til alle anledninger</h2>
+  <p>Hver anledning har sitt eget gavepapir, på kortet og på telefonen. Lås gaven til en dato, så kan den ikke åpnes før julaften.</p>
+  <ul class="papir" aria-label="Anledninger">
+    <li style="--bg:#0f3d2e;--fg:#fdf6e3;--a:#f2c14e">Jul</li>
+    <li style="--bg:#14213d;--fg:#f7f3e8;--a:#e5c07b">Nyttår</li>
+    <li style="--bg:#fff1b8;--fg:#3d3415;--a:#e08a1e">Påske</li>
+    <li style="--bg:#3d1a5b;--fg:#fff;--a:#ff7bac">Bursdag</li>
+    <li style="--bg:#fde2e4;--fg:#3a1418;--a:#d1495b">Morsdag</li>
+    <li style="--bg:#1d3557;--fg:#f1faee;--a:#a8dadc">Farsdag</li>
+    <li style="--bg:#efe4d8;--fg:#3b2a2e;--a:#b5838d">Bryllup</li>
+    <li style="--bg:#dce8f8;--fg:#14284a;--a:#2f6fd6">Konfirmasjon</li>
+    <li style="--bg:#e6f2fb;--fg:#17324a;--a:#6aa9de">Dåp og ny baby</li>
+    <li style="--bg:#2b2d42;--fg:#edf2f4;--a:#ef233c">Eksamen</li>
+    <li style="--bg:#e9f5db;--fg:#1f3314;--a:#6a994e">Takk</li>
+  </ul>
+</section>
+
+<section class="kilde" aria-labelledby="h-kilde">
+  <h2 id="h-kilde" class="seksjon-tittel">Åpen kildekode</h2>
+  <p>Hele Pengegave ligger åpent på GitHub, under MIT-lisensen. Serveren, nettsidene og iOS-appen er skrevet i Rust, og mottakersiden kjører uten ett eneste skript.</p>
+  <div class="knapper">
+    <a class="knapp lys" href="https://github.com/bisand/pengegave">Se koden på GitHub</a>
+    <a class="knapp strek" href="docs/#utviklere">Les arkitekturen</a>
+  </div>
+</section>
+
+<section id="hent" class="hent" aria-labelledby="h-hent">
+  <img src="img/ikon.svg" alt="" width="112" height="112" loading="lazy">
+  <h2 id="h-hent" class="seksjon-tittel">Neste pengegave blir en gave</h2>
+  <div class="knapper">
+    <a class="knapp lys" href="https://apps.apple.com/no/search?term=pengegave">Last ned i App Store</a>
+    <a class="knapp strek" href="https://pengegave.eu/app">Bruk i nettleseren</a>
+  </div>
+  <p class="smaa">På Android bruker du nettleseren og legger siden til på startskjermen.</p>
+</section>
+</main>
+
+<footer class="bunn">
+  <p>Pengegave er laget av Bogentech AS. Ikke tilknyttet Vipps MobilePay.</p>
+  <nav>
+    <a href="docs/">Dokumentasjon</a>
+    <a href="https://pengegave.eu/personvern">Personvern</a>
+    <a href="https://pengegave.eu/hjelp">Hjelp</a>
+    <a href="https://github.com/bisand/pengegave">GitHub</a>
+    <a href="mailto:support@bogentech.no">support@bogentech.no</a>
+  </nav>
+</footer>
+</body>
+</html>
