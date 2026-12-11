@@ -1,0 +1,246 @@
+<!DOCTYPE html>
+<html lang="nb">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Dokumentasjon – Pengegave</title>
+<meta name="description" content="Slik bruker du Pengegave: lag en gave, skriv ut gavekortet, spleis, varsler og personvern. Og slik er tjenesten bygget.">
+<meta name="theme-color" content="#0c3b2e">
+<link rel="icon" href="../img/ikon.svg" type="image/svg+xml">
+<link rel="preload" href="../fonts/Fraunces72ptSoft-SemiBold.otf" as="font" type="font/otf" crossorigin>
+<link rel="stylesheet" href="../style.css">
+</head>
+<body class="docs">
+<div class="fremdrift" aria-hidden="true"></div>
+<header class="topp">
+  <a class="logo" href="../"><img src="../img/ikon.svg" alt="" width="28" height="28"><span>Pengegave</span></a>
+  <nav>
+    <a class="vid" href="../#slik">Slik virker det</a>
+    <a href="./">Dokumentasjon</a>
+    <a class="vid" href="https://github.com/bisand/pengegave">GitHub</a>
+    <a class="knapp liten" href="../#hent">Hent appen</a>
+  </nav>
+</header>
+
+<div class="docs-hode">
+  <h1>Dokumentasjon</h1>
+  <p><span>Alt om å gi penger med Pengegave, fra første gave til utskrift og spleis. Nederst står hvordan tjenesten er bygget, for den som vil lese koden eller kjøre den selv.</span></p>
+</div>
+
+<div class="docs-rom">
+  <nav class="innhold" aria-label="Innhold">
+    <p>Bruke Pengegave</p>
+    <ul>
+      <li><a href="#kom-i-gang">Kom i gang</a></li>
+      <li><a href="#lag-gave">Lag en gave</a></li>
+      <li><a href="#gavekort">Gavekortet</a></li>
+      <li><a href="#mottaker">For mottakeren</a></li>
+      <li><a href="#varsler">Varsler</a></li>
+      <li><a href="#send">Send pengene</a></li>
+      <li><a href="#spleis">Spleis</a></li>
+      <li><a href="#dato">Lås til en dato</a></li>
+      <li><a href="#flere-telefoner">Flere telefoner</a></li>
+      <li><a href="#arkiv">Arkiv og sletting</a></li>
+      <li><a href="#personvern">Personvern</a></li>
+      <li><a href="#sporsmal">Vanlige spørsmål</a></li>
+    </ul>
+    <p>For utviklere</p>
+    <ul>
+      <li><a href="#utviklere">Slik er det bygget</a></li>
+      <li><a href="#flyt">Flyten</a></li>
+      <li><a href="#status">Gavestatus</a></li>
+      <li><a href="#api">API</a></li>
+      <li><a href="#sikkerhet">Sikkerhet</a></li>
+      <li><a href="#kjor-selv">Kjør selv</a></li>
+    </ul>
+  </nav>
+
+  <article class="tekst">
+    <h2 id="kom-i-gang">Kom i gang</h2>
+    <p>Pengegave gjør en pengegave til noe som kan pakkes opp. Du lager gaven, mottakeren åpner den på telefonen, og du får beskjed. Pengene sender du selv i Vipps.</p>
+    <ul>
+      <li><strong>På iPhone</strong> laster du ned Pengegave fra App Store.</li>
+      <li><strong>På Android og datamaskin</strong> åpner du <a href="https://pengegave.eu/app">pengegave.eu/app</a> i nettleseren. Legg siden til på startskjermen, så oppfører den seg som en app.</li>
+    </ul>
+    <p>Du trenger ingen konto. Telefonen får en hemmelig nøkkel første gang, og gavene dine hører til den. Vil du se gavene på flere telefoner, logger du inn med e-post.</p>
+
+    <h2 id="lag-gave">Lag en gave</h2>
+    <ol>
+      <li>Trykk «Ny gave».</li>
+      <li>Skriv hvem gaven er til, for eksempel «Mormor», og hvem den er fra.</li>
+      <li>Velg beløp og skriv en hilsen hvis du vil.</li>
+      <li>Velg anledning og gavepapir. Valget gjelder både kortet og det mottakeren ser når gaven åpnes.</li>
+      <li>Lagre. Du får en QR-kode og en lenke til gaven.</li>
+    </ol>
+    <p>Mottakerens telefonnummer trengs ikke. Du velger selv hvem som får pengene når du sender dem i Vipps.</p>
+
+    <h2 id="gavekort">Gavekortet</h2>
+    <p>Hver gave har et gavekort med mottakerens navn, hilsenen, motivet for anledningen og QR-koden. Last det ned som PDF og skriv det ut, eller send lenken til gaven i stedet.</p>
+    <ul>
+      <li><strong>Størrelser:</strong> A6 (postkort, 10,5 × 14,8 cm), A5 og A4.</li>
+      <li><strong>Utskrift:</strong> velg «Faktisk størrelse» eller 100 % i utskriftsdialogen, ikke «Tilpass siden». Kortet har en marg alle hjemmeskrivere klarer, og bruker lite blekk.</li>
+      <li><strong>På e-post:</strong> er du logget inn, kan du få kortet tilsendt. Det går bare til adressen du logget inn med, og du skriver den inn på nytt, fordi vi ikke lagrer den.</li>
+    </ul>
+    <p>Anledning, gavepapir og størrelse kan endres så lenge gaven ikke er åpnet.</p>
+
+    <h2 id="mottaker">For mottakeren</h2>
+    <p>Mottakeren skanner QR-koden med kameraet, eller trykker på lenken. Gaven vises innpakket med navnet. Et trykk på «Åpne gaven» pakker den opp, med animasjon og lyd, og viser beløpet, hvem den er fra og hilsenen.</p>
+    <p>Mottakeren trenger ingen app og ingen konto. Etter åpningen kan bare mottakeren og giverne se gaven; en annen som skanner samme kode, får beskjed om at den allerede er åpnet. Den som åpnet, finner gaven igjen under «Mottatt».</p>
+
+    <h2 id="varsler">Varsler</h2>
+    <p>Trykk «Slå på varsler» og tillat varsler. Da får du beskjed i det øyeblikket gaven åpnes. Varselet inneholder ingen navn eller beløp, bare at en gave er åpnet; detaljene ser du når du trykker på det.</p>
+    <ul>
+      <li><strong>iPhone:</strong> varsler virker i Pengegave-appen, eller når nettsiden er lagt til på Hjem-skjermen (iOS 16.4 eller nyere). Hjem-skjerm-appen har egne informasjonskapsler, så logg inn der med samme e-post for å få med gavene fra Safari.</li>
+      <li><strong>Har du sagt nei før,</strong> sender knappen deg til innstillingene, der du kan slå varsler på.</li>
+    </ul>
+
+    <h2 id="send">Send pengene</h2>
+    <p>Når gaven er åpnet, viser den én knapp: «Send 500 kr i Vipps». Den kopierer beløpet og åpner Vipps. Velg mottakeren der, lim inn beløpet og send. Kom tilbake og trykk «Pengene er sendt», så ser mottakeren at pengene er på vei.</p>
+    <p class="ramme">Vipps har ingen offentlig lenke som fyller inn mottaker og beløp for deg, og Pengegave lagrer ikke telefonnumre. Derfor velger du mottakeren selv. Pengegave flytter aldri penger og ser aldri kontoen din.</p>
+
+    <h2 id="spleis">Spleis</h2>
+    <p>Flere kan gi en gave sammen. Den som lager gaven, er arrangør.</p>
+    <ol>
+      <li>Slå på spleis når du lager gaven, og sett gjerne minste og største beløp og en frist.</li>
+      <li>Del lenken. Hver giver blir med med navn og eget beløp, til fristen er ute eller gaven er åpnet.</li>
+      <li>Hver giver ser bare sitt eget beløp og hvor mange som er med. Ingen ser hva de andre ga, heller ikke arrangøren.</li>
+      <li>Når gaven åpnes, får alle giverne varsel og ser summen. Mottakeren ser summen og alle navnene.</li>
+      <li>Hver giver sender sin del selv og merker den som sendt. Gaven er sendt når alle deler er sendt.</li>
+    </ol>
+    <p>Bare arrangøren får mottakerens QR-kode, så ingen andre kan åpne gaven på mottakerens vegne.</p>
+
+    <h2 id="dato">Lås til en dato</h2>
+    <p>En gave kan låses til en dato, for eksempel julaften. Før den dagen kan ikke gaven åpnes, selv om koden skannes. Låsen sjekkes på serveren.</p>
+
+    <h2 id="flere-telefoner">Flere telefoner</h2>
+    <p>Logg inn med e-postadressen din på hver telefon, så deler de samme gaver. Du får en kode på åtte tegn på e-post; den gjelder i 15 minutter. Gaver du har laget før du logget inn, blir med inn i kontoen.</p>
+    <p>E-postadressen lagres ikke. Vi lagrer en kodet verdi (en HMAC) som kjenner igjen kontoen, men som ikke kan gjøres om til adressen. Logger du ut, får telefonen en ny, tom konto, og gavene blir værende på e-postkontoen.</p>
+
+    <h2 id="arkiv">Arkiv og sletting</h2>
+    <ul>
+      <li>Gavene ligger i fire faner: Aktive, Arkiv, Avbrutt og Mottatt.</li>
+      <li>Sendte gaver flyttes til arkivet av seg selv etter 30 dager. Det kan du endre i Innstillinger.</li>
+      <li>Du kan avbryte en gave til pengene er sendt. Avbrutte og arkiverte gaver kan slettes.</li>
+      <li>«Slett kontoen» i Innstillinger sletter kontoen, gavene du har laget og alle telefonene som er logget inn på den.</li>
+    </ul>
+
+    <h2 id="personvern">Personvern</h2>
+    <p>Pengegave lagrer bare det du skriver på gaven, en nøkkel for telefonen og, hvis du slår dem på, adressen for varsler. Ingen telefonnumre, ingen e-postadresser, ingen analyseverktøy, ingen reklame og ingen skript fra andre. Opplysningene ligger hos Hetzner i Tyskland.</p>
+    <ul>
+      <li>Avbrutte gaver slettes etter 30 dager.</li>
+      <li>Gaver som aldri blir sendt, slettes etter ett år.</li>
+      <li>Sendte gaver ligger i arkivet til du sletter dem.</li>
+    </ul>
+    <p>Hele erklæringen står på <a href="https://pengegave.eu/personvern">pengegave.eu/personvern</a>.</p>
+
+    <h2 id="sporsmal">Vanlige spørsmål</h2>
+    <h3>Mottakeren får ikke åpnet gaven</h3>
+    <p>Be mottakeren skanne QR-koden med kameraet på telefonen. En gave med dato kan ikke åpnes før den dagen, og en avbrutt gave kan ikke åpnes.</p>
+    <h3>Jeg får ikke varsler</h3>
+    <p>Sjekk at varsler er slått på i Pengegave. På iPhone må du bruke appen eller ha lagt nettsiden til på Hjem-skjermen.</p>
+    <h3>Kortet skrives ut i feil størrelse</h3>
+    <p>Velg «Faktisk størrelse» eller 100 % i utskriftsdialogen.</p>
+    <h3>Kan jeg angre?</h3>
+    <p>Du kan avbryte en gave til pengene er sendt.</p>
+    <h3>Er Pengegave laget av Vipps?</h3>
+    <p>Nei. Pengegave er laget av Bogentech AS og er ikke knyttet til Vipps MobilePay eller noen bank.</p>
+    <h3>Kontakt</h3>
+    <p>Skriv til <a href="mailto:support@bogentech.no">support@bogentech.no</a>.</p>
+
+    <h2 id="utviklere">Slik er det bygget</h2>
+    <p>Pengegave er en budtjeneste, ikke en betalingstjeneste. QR-koden varsler giveren, og giveren sender pengene selv. Koden ligger på <a href="https://github.com/bisand/pengegave">GitHub</a> under MIT-lisensen.</p>
+    <ul>
+      <li><strong>Ingen telefonnumre.</strong> Systemet lagrer bare et navn giveren skriver, for eksempel «Mormor».</li>
+      <li><strong>Ingen penger gjennom systemet.</strong> Ingen betalingslisens og ingen avregning; beløpet er bare tekst i et varsel.</li>
+      <li><strong>Kontoer uten persondata.</strong> Bare en HMAC av e-postadressen.</li>
+      <li><strong>Misbruk koster lite.</strong> Den som skanner en kode, kan bare utløse et varsel.</li>
+    </ul>
+    <div class="tabell"><table>
+      <thead><tr><th>Del</th><th>Valg</th></tr></thead>
+      <tbody>
+        <tr><td>Server</td><td>Rust, axum, tilstandsløs; flere replikaer bak Traefik</td></tr>
+        <tr><td>Database</td><td>PostgreSQL via sqlx (CloudNativePG i drift)</td></tr>
+        <tr><td>Mottakerside</td><td>Server-rendret HTML på <code>/g/{token}</code>, ett CSS-ark, ingen JavaScript</td></tr>
+        <tr><td>Giver-app</td><td>PWA på <code>/app</code>: server-rendrede sider og Rust/WASM for varsler og tregt nett</td></tr>
+        <tr><td>Varsler</td><td>Web Push med VAPID, og APNs for iOS-appen</td></tr>
+        <tr><td>Sanntid</td><td>Server-Sent Events, fordelt mellom replikaer med <code>LISTEN/NOTIFY</code></td></tr>
+        <tr><td>iOS</td><td>Tauri 2-skall rundt samme sider, med QR-skanning og Universal Links</td></tr>
+        <tr><td>Drift</td><td>Statisk musl-binær i et scratch-image på k3s, Flux</td></tr>
+      </tbody>
+    </table></div>
+    <p>Det eneste håndskrevne JavaScriptet er service workeren (nettlesere krever det) og én linje som laster WASM-klienten.</p>
+
+    <h3 id="flyt">Flyten</h3>
+    <ol class="flyt">
+      <li>Giveren lager en gave (Mormor, 500 kr).</li>
+      <li>Serveren gir et token og en QR-kode.</li>
+      <li>QR-koden pakkes inn og gis bort.</li>
+      <li>Mottakeren skanner og pakker opp.</li>
+      <li>Giveren får push: «Mormor åpnet gaven».</li>
+      <li>Giveren sender 500 kr i Vipps.</li>
+      <li>Giveren markerer gaven som sendt.</li>
+      <li>Mottakersiden får beskjed over SSE: «Pengene er sendt».</li>
+    </ol>
+    <p>Bare steg 6 skjer i Vipps, og det gjør giveren selv. Steg 3 er fysisk.</p>
+
+    <h3 id="status">Gavestatus</h3>
+    <p><code>created</code> → <code>opened</code> → <code>sent</code>, eller <code>created</code>/<code>opened</code> → <code>cancelled</code>. Status går bare fremover, med betingede <code>UPDATE … WHERE status = $n</code>, så en dobbel skanning gir aldri to varsler. Push-meldingen bærer bare <code>gift_id</code>.</p>
+
+    <h3 id="api">API</h3>
+    <p>Giverens kall krever <code>Authorization: Bearer &lt;device_id&gt;.&lt;secret&gt;</code> eller enhetens cookie. Mottakerens kall er åpne og bruker bare gave-tokenet.</p>
+    <div class="tabell"><table>
+      <thead><tr><th>Kall</th><th>Hvem</th><th>Gjør</th></tr></thead>
+      <tbody>
+        <tr><td><code>POST /api/devices</code></td><td>Giver</td><td>Lager en enhet og gir bearer-nøkkelen (vises én gang)</td></tr>
+        <tr><td><code>PUT /api/devices/me/push</code></td><td>Giver</td><td>Lagrer Web Push-abonnementet</td></tr>
+        <tr><td><code>GET /api/push/key</code></td><td>Giver</td><td>VAPID-nøkkelen</td></tr>
+        <tr><td><code>POST /api/login</code></td><td>Giver</td><td>Sender en kode på åtte tegn til e-posten</td></tr>
+        <tr><td><code>POST /api/login/verify</code></td><td>Giver</td><td>Sjekker koden og kobler enheten til kontoen</td></tr>
+        <tr><td><code>POST /api/logout</code></td><td>Giver</td><td>Gir enheten en ny anonym konto</td></tr>
+        <tr><td><code>POST /api/gifts</code></td><td>Giver</td><td>Lager en gave, med <code>spleis</code> for å la andre bli med</td></tr>
+        <tr><td><code>GET /api/gifts</code></td><td>Giver</td><td>Gavene enheten har laget eller blitt med i</td></tr>
+        <tr><td><code>GET /api/gifts/{id}</code></td><td>Giver</td><td>Én gave, slik denne giveren ser den</td></tr>
+        <tr><td><code>GET /api/gifts/{id}/qr.svg</code></td><td>Arrangør</td><td>QR-koden</td></tr>
+        <tr><td><code>POST /api/gifts/{id}/sent</code></td><td>Giver</td><td>Markerer egen andel som sendt</td></tr>
+        <tr><td><code>DELETE /api/gifts/{id}</code></td><td>Arrangør</td><td>Avbryter gaven</td></tr>
+        <tr><td><code>GET /api/join/{join_token}</code></td><td>Alle</td><td>Hvem gaven er til, min/maks og frist; ingen beløp</td></tr>
+        <tr><td><code>POST /api/join/{join_token}</code></td><td>Giver</td><td>Blir med i spleisen</td></tr>
+        <tr><td><code>GET /api/g/{token}</code></td><td>Mottaker</td><td>Tema og status; beløp og givere først etter åpning</td></tr>
+        <tr><td><code>POST /api/g/{token}/open</code></td><td>Mottaker</td><td>Åpner gaven; bare første kall varsler</td></tr>
+        <tr><td><code>GET /api/g/{token}/events</code></td><td>Mottaker</td><td>SSE-strøm med statusendringer</td></tr>
+      </tbody>
+    </table></div>
+
+    <h3 id="sikkerhet">Sikkerhet</h3>
+    <ul>
+      <li><strong>Gave-token:</strong> 128 bit fra <code>OsRng</code>, base62.</li>
+      <li><strong>Enhetsnøkkel:</strong> 256 bit, lagret hos giveren og bare som SHA-256 på serveren.</li>
+      <li><strong>Engangsåpning:</strong> <code>opened</code> settes atomisk; datolås håndheves på serveren.</li>
+      <li><strong>Innloggingskode:</strong> Crockford base32, åtte tegn, 15 minutter, fem forsøk. Bevisst ingen sperre per e-postadresse, så en fremmed ikke kan stenge eieren ute.</li>
+      <li><strong>Mottakersiden:</strong> streng CSP (<code>default-src 'none'</code>), alt brukerinnhold escapet, ingen skript.</li>
+      <li><strong>Rate limiting</strong> per IP på alle åpne kall.</li>
+    </ul>
+
+    <h3 id="kjor-selv">Kjør selv</h3>
+    <p>Krever Rust og PostgreSQL.</p>
+<pre><code>docker run -d --rm --name pengegave-pg -e POSTGRES_USER=pengegave \
+  -e POSTGRES_PASSWORD=pengegave -e POSTGRES_DB=pengegave \
+  -p 5432:5432 postgres:17-alpine
+export DATABASE_URL=postgres://pengegave:pengegave@localhost:5432/pengegave
+cargo run     # http://localhost:3000, migrerer ved oppstart
+cargo test    # enhets- og ende-til-ende-tester</code></pre>
+    <p>Uten <code>VAPID_KEY_FILE</code> logges varsler i stedet for å sendes, og uten <code>POSTBUD_URL</code> logges innloggingskodene. Se <a href="https://github.com/bisand/pengegave/blob/main/docs/ARCHITECTURE.md">ARCHITECTURE.md</a> for resten.</p>
+  </article>
+</div>
+
+<footer class="bunn">
+  <p>Pengegave er laget av Bogentech AS. Ikke tilknyttet Vipps MobilePay.</p>
+  <nav>
+    <a href="../">Forsiden</a>
+    <a href="https://pengegave.eu/personvern">Personvern</a>
+    <a href="https://github.com/bisand/pengegave">GitHub</a>
+    <a href="mailto:support@bogentech.no">support@bogentech.no</a>
+  </nav>
+</footer>
+</body>
+</html>
