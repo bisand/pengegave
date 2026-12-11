@@ -83,7 +83,7 @@ async fn gift_page(
         Ok::<_, ApiError>((g, ok, dev.is_some_and(|d| d.signed_in)))
     };
     match seen.await {
-        Ok((g, true, signed_in)) => html(StatusCode::OK, &render(&tok, &g, signed_in)),
+        Ok((g, true, signed_in)) => html(StatusCode::OK, &render(&s.base_url, &tok, &g, signed_in)),
         Ok((_, false, _)) => html(StatusCode::CONFLICT, &taken()),
         Err(ApiError::NotFound) => html(StatusCode::NOT_FOUND, &not_found()),
         Err(e) => e.into_response(),
@@ -157,7 +157,10 @@ pub(crate) const KEEP_IT: &str = "<p class=\"behold\"><a href=\"/app/logg-inn\">
      gaven. Uten innlogging finnes den bare i denne nettleseren og forsvinner hvis du sletter \
      nettleserdata eller bytter telefon.</p>";
 
-fn render(tok: &str, g: &PublicGift, signed_in: bool) -> String {
+/// The App Store id of the iOS app, for Safari's Smart App Banner.
+const APP_STORE_ID: &str = "6844711660";
+
+fn render(base_url: &str, tok: &str, g: &PublicGift, signed_in: bool) -> String {
     let to = esc(&g.recipient_label);
     let class = format!("tema-{} papir-{}", esc(&g.theme), esc(&g.wrapping));
     // The same motif as on the printed card, so the card and the unwrapping match.
@@ -218,10 +221,16 @@ fn render(tok: &str, g: &PublicGift, signed_in: bool) -> String {
     };
     // The client only adds feedback on bad networks; the form works without it.
     let boot = "<script type=\"module\" src=\"/boot.js\"></script>";
+    // Safari on iOS offers the app above the page; "Open" lands on this same gift.
+    let banner = format!(
+        "<meta name=\"apple-itunes-app\" content=\"app-id={APP_STORE_ID}, app-argument={}/g/{}\">",
+        esc(base_url),
+        esc(tok)
+    );
     layout_with_head(
         &format!("En gave til {to}"),
         &class,
-        boot,
+        &format!("{banner}{boot}"),
         &format!("{back}{main}"),
     )
 }
