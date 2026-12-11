@@ -458,6 +458,12 @@ async fn recipient_page_opens_with_a_form_post(db: PgPool) {
     assert!(page.contains("papir-stripete"));
     // The client adds feedback on bad networks, so the page must be allowed to load it.
     assert!(page.contains("src=\"/boot.js\""));
+    // Safari's Smart App Banner, opening this gift in the app.
+    assert!(
+        page.contains("name=\"apple-itunes-app\" content=\"app-id=6844711660, app-argument=")
+            && page.contains(&format!("/g/{tok}\">")),
+        "{page}"
+    );
     let res = app.clone().oneshot(get(format!("/g/{tok}"))).await.unwrap();
     let csp = res.headers()[header::CONTENT_SECURITY_POLICY]
         .to_str()
