@@ -21,6 +21,8 @@ pub enum PushTarget {
     },
     /// The iOS app's APNs device token, hex.
     Apns(String),
+    /// The Android app's FCM registration token.
+    Fcm(String),
 }
 
 pub trait Notifier: Send + Sync {
@@ -288,10 +290,172 @@ impl Notifier for ApnsNotifier {
     }
 }
 
-/// Web Push and APNs side by side; a missing one only logs.
+/// Firebase Cloud Messaging (HTTP v1) for the Android app, with a service account key.
+/// Cheap to clone.
+#[derive(Clone)]
+pub struct FcmNotifier {
+    key: openssl::pkey::PKey<openssl::pkey::Private>,
+    client_email: String,
+    token_uri: String,
+    /// `https://fcm.googleapis.com/v1/projects/{project_id}/messages:send`.
+    send_url: String,
+    http: reqwest::Client,
+    db: sqlx::PgPool,
+    /// Google's OAuth access token: (fetched at, token). It lives an hour.
+    access: Arc<tokio::sync::Mutex<(i64, String)>>,
+}
+
+#[derive(serde::Deserialize)]
+struct ServiceAccount {
+    project_id: String,
+    client_email: String,
+    private_key: String,
+    #[serde(default = "default_token_uri")]
+    token_uri: String,
+}
+
+fn default_token_uri() -> String {
+    "https://oauth2.googleapis.com/token".into()
+}
+
+impl FcmNotifier {
+    /// `json` is a service account key from the Firebase console (Project settings →
+    /// Service accounts → Generate new private key).
+    pub fn new(json: &[u8], db: sqlx::PgPool) -> Result<Self, Box<dyn std::error::Error>> {
+        let sa: ServiceAccount = serde_json::from_slice(json)?;
+        Ok(Self {
+            key: openssl::pkey::PKey::private_key_from_pem(sa.private_key.as_bytes())?,
+            client_email: sa.client_email,
+            token_uri: sa.token_uri,
+            send_url: format!(
+                "https://fcm.googleapis.com/v1/projects/{}/messages:send",
+                sa.project_id
+            ),
+            http: reqwest::Client::builder()
+                .timeout(std::time::Duration::from_secs(10))
+                .redirect(reqwest::redirect::Policy::none())
+                .build()?,
+            db,
+            access: Arc::new(tokio::sync::Mutex::new((0, String::new()))),
+        })
+    }
+
+    async fn access_token(&self) -> Result<String, String> {
+        let now = crate::now();
+        let mut cached = self.access.lock().await;
+        if now - cached.0 > 50 * 60 {
+            let jwt = fcm_jwt(&self.key, &self.client_email, &self.token_uri, now)
+                .map_err(|e| e.to_string())?;
+            let res = self
+                .http
+                .post(&self.token_uri)
+                .header("content-type", "application/x-www-form-urlencoded")
+                // A JWT is base64url and dots: nothing to escape.
+                .body(format!(
+                    "grant_type=urn%3Aietf%3Aparams%3Aoauth%3Agrant-type%3Ajwt-bearer&assertion={jwt}"
+                ))
+                .send()
+                .await
+                .map_err(|e| e.to_string())?;
+            if !res.status().is_success() {
+                let status = res.status().as_u16();
+                return Err(format!(
+                    "token {status} {}",
+                    res.text().await.unwrap_or_default()
+                ));
+            }
+            let body: serde_json::Value = res.json().await.map_err(|e| e.to_string())?;
+            let token = body["access_token"].as_str().ok_or("no access_token")?;
+            *cached = (now, token.to_string());
+        }
+        Ok(cached.1.clone())
+    }
+
+    async fn send(&self, token: &str, gift_id: &str) -> Result<(), String> {
+        // Same text as APNs: nothing personal. Android shows it while the app is in the
+        // background; in the foreground the app's PushService shows it.
+        let msg = serde_json::json!({ "message": {
+            "token": token,
+            "notification": { "title": "Gaven din er åpnet", "body": "Trykk for å sende pengene." },
+            "data": { "gift_id": gift_id },
+            "android": {
+                "priority": "high",
+                "ttl": "86400s",
+                "collapse_key": gift_id,
+                "notification": { "channel_id": "gaver", "tag": gift_id },
+            },
+        } });
+        let res = self
+            .http
+            .post(&self.send_url)
+            .bearer_auth(self.access_token().await?)
+            .json(&msg)
+            .send()
+            .await
+            .map_err(|e| e.to_string())?;
+        if res.status().is_success() {
+            return Ok(());
+        }
+        let status = res.status().as_u16();
+        Err(format!("{status} {}", res.text().await.unwrap_or_default()))
+    }
+}
+
+/// RS256 assertion for Google's OAuth token endpoint, scoped to FCM sends.
+fn fcm_jwt(
+    key: &openssl::pkey::PKey<openssl::pkey::Private>,
+    client_email: &str,
+    aud: &str,
+    iat: i64,
+) -> Result<String, openssl::error::ErrorStack> {
+    let b64 = |b: &[u8]| Base64UrlSafeNoPadding::encode_to_string(b).expect("base64");
+    let head = b64(br#"{"alg":"RS256","typ":"JWT"}"#);
+    let claims = b64(serde_json::json!({
+        "iss": client_email,
+        "scope": "https://www.googleapis.com/auth/firebase.messaging",
+        "aud": aud,
+        "iat": iat,
+        "exp": iat + 3600,
+    })
+    .to_string()
+    .as_bytes());
+    let msg = format!("{head}.{claims}");
+    let mut signer = openssl::sign::Signer::new(openssl::hash::MessageDigest::sha256(), key)?;
+    signer.update(msg.as_bytes())?;
+    Ok(format!("{msg}.{}", b64(&signer.sign_to_vec()?)))
+}
+
+impl Notifier for FcmNotifier {
+    fn gift_opened(&self, target: &PushTarget, gift_id: &str) {
+        let PushTarget::Fcm(token) = target.clone() else {
+            return;
+        };
+        let (this, gift_id) = (self.clone(), gift_id.to_string());
+        tokio::spawn(async move {
+            match this.send(&token, &gift_id).await {
+                Ok(()) => {}
+                // The app was uninstalled or its data cleared.
+                Err(e) if e.starts_with("404") || e.contains("UNREGISTERED") => {
+                    tracing::info!(gift_id, error = %e, "FCM token gone, clearing it");
+                    let r = sqlx::query("UPDATE device SET fcm_token = NULL WHERE fcm_token = $1")
+                        .bind(&token)
+                        .execute(&this.db)
+                        .await;
+                    if let Err(e) = r {
+                        tracing::warn!(error = %e, "could not clear FCM token");
+                    }
+                }
+                Err(e) => tracing::warn!(gift_id, error = %e, "FCM push failed"),
+            }
+        });
+    }
+}
+
+/// Web Push, APNs and FCM side by side; a missing one only logs.
 pub struct Push {
     pub web: Option<WebPushNotifier>,
     pub apns: Option<ApnsNotifier>,
+    pub fcm: Option<FcmNotifier>,
 }
 
 impl Notifier for Push {
@@ -299,6 +463,7 @@ impl Notifier for Push {
         let n: Option<&dyn Notifier> = match target {
             PushTarget::Web { .. } => self.web.as_ref().map(|n| n as _),
             PushTarget::Apns(_) => self.apns.as_ref().map(|n| n as _),
+            PushTarget::Fcm(_) => self.fcm.as_ref().map(|n| n as _),
         };
         n.unwrap_or(&LogNotifier).gift_opened(target, gift_id);
     }
@@ -335,5 +500,28 @@ mod tests {
         let head = msg.split('.').next().unwrap();
         let head = ct_codecs::Base64UrlSafeNoPadding::decode_to_vec(head, None).unwrap();
         assert_eq!(head, br#"{"alg":"ES256","kid":"KEY123"}"#);
+    }
+
+    #[test]
+    fn fcm_jwt_verifies() {
+        let key =
+            openssl::pkey::PKey::from_rsa(openssl::rsa::Rsa::generate(2048).unwrap()).unwrap();
+        let aud = "https://oauth2.googleapis.com/token";
+        let jwt = fcm_jwt(&key, "push@p.iam.gserviceaccount.com", aud, 1_700_000_000).unwrap();
+        let (msg, sig) = jwt.rsplit_once('.').unwrap();
+        let sig = ct_codecs::Base64UrlSafeNoPadding::decode_to_vec(sig, None).unwrap();
+        let mut v =
+            openssl::sign::Verifier::new(openssl::hash::MessageDigest::sha256(), &key).unwrap();
+        v.update(msg.as_bytes()).unwrap();
+        assert!(v.verify(&sig).unwrap());
+        let claims = msg.split('.').nth(1).unwrap();
+        let claims = ct_codecs::Base64UrlSafeNoPadding::decode_to_vec(claims, None).unwrap();
+        let claims: serde_json::Value = serde_json::from_slice(&claims).unwrap();
+        assert_eq!(claims["aud"], aud);
+        assert_eq!(claims["exp"], 1_700_003_600);
+        assert_eq!(
+            claims["scope"],
+            "https://www.googleapis.com/auth/firebase.messaging"
+        );
     }
 }

@@ -68,6 +68,8 @@ pub fn router(limit: &crate::Limit, login: &crate::Limit) -> Router<AppState> {
 pub const DEVICE_COOKIE: &str = "pg_enhet";
 /// Set by the iOS app (never by the server): its APNs device token, hex.
 const APNS_COOKIE: &str = "apns";
+/// Set by the Android app (never by the server): its FCM registration token.
+const FCM_COOKIE: &str = "fcm";
 
 /// The calling giver's device, from `Authorization: Bearer` or the device cookie.
 pub struct Device {
@@ -124,13 +126,20 @@ pub async fn authenticate(s: &AppState, headers: &HeaderMap) -> ApiResult<Option
             account_id,
             signed_in,
         });
-    if let (Some(dev), Some(apns)) = (&dev, cookie(APNS_COOKIE).filter(|t| apns_token(t))) {
+    let tokens = [
+        (APNS_COOKIE, "apns_token", apns_token as fn(&str) -> bool),
+        (FCM_COOKIE, "fcm_token", fcm_token),
+    ];
+    for (name, column, valid) in tokens {
+        let (Some(dev), Some(t)) = (&dev, cookie(name).filter(|t| valid(t))) else {
+            continue;
+        };
         // The token follows the phone: off any other device row (an earlier login), onto this one.
-        sqlx::query(
-            "WITH off AS (UPDATE device SET apns_token = NULL WHERE apns_token = $1 AND id <> $2) \
-             UPDATE device SET apns_token = $1 WHERE id = $2 AND apns_token IS DISTINCT FROM $1",
-        )
-        .bind(apns)
+        sqlx::query(&format!(
+            "WITH off AS (UPDATE device SET {column} = NULL WHERE {column} = $1 AND id <> $2) \
+             UPDATE device SET {column} = $1 WHERE id = $2 AND {column} IS DISTINCT FROM $1"
+        ))
+        .bind(t)
         .bind(&dev.id)
         .execute(&s.db)
         .await?;
@@ -141,6 +150,13 @@ pub async fn authenticate(s: &AppState, headers: &HeaderMap) -> ApiResult<Option
 /// APNs device tokens are 32 bytes today; Apple says to expect them to grow.
 fn apns_token(t: &str) -> bool {
     (64..=200).contains(&t.len()) && t.bytes().all(|b| b.is_ascii_hexdigit())
+}
+
+/// FCM registration tokens: about 160 characters today, of `[A-Za-z0-9_:-]`.
+fn fcm_token(t: &str) -> bool {
+    (32..=4096).contains(&t.len())
+        && t.bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b"_:-".contains(&b))
 }
 
 pub(crate) fn constant_eq(a: &[u8], b: &[u8]) -> bool {
@@ -946,16 +962,18 @@ pub async fn open(s: &AppState, tok: &str, recipient: Option<&str>) -> ApiResult
             Option<String>,
             Option<String>,
             Option<String>,
+            Option<String>,
         );
         let targets: Vec<Row> = sqlx::query_as(
-            "SELECT d.push_endpoint, d.push_p256dh, d.push_auth, d.apns_token \
+            "SELECT d.push_endpoint, d.push_p256dh, d.push_auth, d.apns_token, d.fcm_token \
              FROM contribution c JOIN device d ON d.account_id = c.account_id \
-             WHERE c.gift_id = $1 AND (d.push_endpoint IS NOT NULL OR d.apns_token IS NOT NULL)",
+             WHERE c.gift_id = $1 AND (d.push_endpoint IS NOT NULL OR d.apns_token IS NOT NULL \
+             OR d.fcm_token IS NOT NULL)",
         )
         .bind(&g.id)
         .fetch_all(&s.db)
         .await?;
-        for (endpoint, p256dh, auth, apns) in targets {
+        for (endpoint, p256dh, auth, apns, fcm) in targets {
             if let (Some(endpoint), Some(p256dh), Some(auth)) = (endpoint, p256dh, auth) {
                 let web = PushTarget::Web {
                     endpoint,
@@ -966,6 +984,9 @@ pub async fn open(s: &AppState, tok: &str, recipient: Option<&str>) -> ApiResult
             }
             if let Some(token) = apns {
                 s.notifier.gift_opened(&PushTarget::Apns(token), &g.id);
+            }
+            if let Some(token) = fcm {
+                s.notifier.gift_opened(&PushTarget::Fcm(token), &g.id);
             }
         }
         s.publish(tok, "opened").await?;

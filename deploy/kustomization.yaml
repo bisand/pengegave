@@ -11,6 +11,10 @@
 #     (developer.apple.com → Keys: "Pengegave APNs", key id BL75RYFJ52, Production, topic
 #      eu.pengegave.ios only; Apple lets you download the .p8 once. Optional: without it iOS
 #      pushes are only logged)
+#   kubectl -n pengegave create secret generic fcm \
+#     --from-file=service-account.json=pengegave-firebase-adminsdk.json
+#     (Firebase console → Project settings → Service accounts → Generate new private key.
+#      Optional: without it Android pushes are only logged)
 #   kubectl -n pengegave create secret generic pengegave-db-s3 \
 #     --from-literal=ACCESS_KEY_ID=... --from-literal=ACCESS_SECRET_KEY=...
 #   kubectl -n pengegave create secret generic login \

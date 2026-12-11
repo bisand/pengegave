@@ -26,6 +26,7 @@ impl Notifier for Recorder {
         let to = match target {
             PushTarget::Web { endpoint, .. } => endpoint.clone(),
             PushTarget::Apns(token) => format!("apns:{token}"),
+            PushTarget::Fcm(token) => format!("fcm:{token}"),
         };
         self.0.lock().unwrap().push((to, gift_id.to_string()));
     }
@@ -1596,7 +1597,7 @@ async fn opened_gifts_are_received_by_the_opener(db: PgPool) {
 }
 
 #[sqlx::test]
-async fn ios_app_token_from_cookie_gets_the_push(db: PgPool) {
+async fn app_tokens_from_cookies_get_the_push(db: PgPool) {
     let (app, rec) = setup(db);
     let gift = |bearer: String| {
         let app = app.clone();
@@ -1620,24 +1621,35 @@ async fn ios_app_token_from_cookie_gets_the_push(db: PgPool) {
         let (_, d) = call(&app, "POST", "/api/devices", None, None).await;
         d["bearer"].as_str().unwrap().to_string()
     };
-    let visit = |bearer: &str, apns: &str| {
+    let visit = |bearer: &str, cookie: &str| {
         Request::get("/app")
-            .header(header::COOKIE, format!("pg_enhet={bearer}; apns={apns}"))
+            .header(header::COOKIE, format!("pg_enhet={bearer}; {cookie}"))
             .body(Body::empty())
             .unwrap()
     };
     let token = "ab".repeat(32);
-    let (old, phone) = (new().await, new().await);
+    let fcm = "dQw4w9WgXcQ:APA91bH-x_".repeat(6);
+    let (old, phone, android) = (new().await, new().await, new().await);
     // Logged in as someone else earlier on the same phone, then here: only the latest keeps it.
-    send(&app, visit(&old, &token)).await;
-    send(&app, visit(&phone, &token)).await;
-    send(&app, visit(&phone, "not-hex")).await; // ignored, the good one stays
+    send(&app, visit(&old, &format!("apns={token}"))).await;
+    send(&app, visit(&phone, &format!("apns={token}"))).await;
+    send(&app, visit(&phone, "apns=not-hex")).await; // ignored, the good one stays
+    send(&app, visit(&old, &format!("fcm={fcm}"))).await;
+    send(&app, visit(&android, &format!("fcm={fcm}"))).await;
+    send(&app, visit(&android, "fcm=no<html>")).await;
     let (_, tok_old) = gift(old).await;
     let (id, tok) = gift(phone).await;
+    let (id_a, tok_a) = gift(android).await;
     form(&app, &format!("/g/{tok_old}/open"), None, "").await;
     form(&app, &format!("/g/{tok}/open"), None, "").await;
-    assert_eq!(rec.endpoints(), [format!("apns:{token}")]);
-    assert_eq!(rec.0.lock().unwrap()[0].1, id);
+    form(&app, &format!("/g/{tok_a}/open"), None, "").await;
+    assert_eq!(
+        rec.endpoints(),
+        [format!("apns:{token}"), format!("fcm:{fcm}")]
+    );
+    let sent = rec.0.lock().unwrap().clone();
+    assert_eq!(sent[0].1, id);
+    assert_eq!(sent[1].1, id_a);
 }
 
 #[sqlx::test]

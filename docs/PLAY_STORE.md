@@ -36,8 +36,10 @@ short description (Play metadata policy: no other companies' trademarks).
 «Slett kontoen» in the app, and on the web at https://pengegave.eu/app/innstillinger (Play
 requires a web link for account deletion; enter https://pengegave.eu/hjelp, which explains it).
 
-**Shared with third parties:** none. The mail service (postbud) and, once there is one, the push
-service are service providers acting for us, which Play does not count as sharing.
+**Shared with third parties:** none. The mail service (postbud) and Firebase Cloud Messaging
+are service providers acting for us, which Play does not count as sharing. The Firebase
+Messaging SDK is the only third-party SDK; it handles the push token and the Firebase
+installation ID, both covered by "Device or other IDs".
 
 Every type below: **collected**, **not shared**, **not processed ephemerally**, purpose **App
 functionality** only (email also **Account management**).
@@ -47,7 +49,7 @@ functionality** only (email also **Account management**).
 | Personal info | Name | Optional | The "fra" name a giver writes on a gift. |
 | Personal info | Email address | Optional | Login and gift cards by email. The server stores only an HMAC; postbud deletes the message and the address after 30 days. |
 | App activity | Other user-generated content | Required | The recipient's name, the greeting, the amount and the gift paper. |
-| Device or other IDs | Device or other IDs | Required | The random device key and the account it belongs to; later the push token. |
+| Device or other IDs | Device or other IDs | Required | The random device key and the account it belongs to, and the FCM push token once notifications are on. |
 
 **Not collected:** Location, Financial info (no payment, card or bank data; money moves in
 Vipps, outside the app), Health and fitness, Messages, Photos and videos (the QR scanner reads
@@ -121,8 +123,8 @@ The `.aab` lands in `gen/android/app/build/outputs/bundle/universalRelease/`.
 
 - [ ] Google Play developer account (organization account needs a D-U-N-S number; personal
       accounts must run a closed test with 12 testers for 14 days before production).
-- [ ] Decide push (see "Push" in `native/README.md`); without it the Android app never tells
-      the giver that a gift was opened, which is the core of the app.
+- [ ] Firebase project, `google-services.json` committed, `fcm` secret on the server (see
+      "Push on Android" in `native/README.md`); then a real push from an opened gift.
 - [ ] Upload key made, signing wired into Gradle, `ANDROID_CERT_SHA256` set in `deploy/app.yaml`.
 - [ ] Real-device test: scan a gift with the in-app scanner, open a gift link from another app
       (App Link), tap «Send … i Vipps» with Vipps installed.

@@ -11,7 +11,7 @@ use tauri_plugin_opener::OpenerExt;
 const BASE: &str = "https://pengegave.eu";
 /// Server link that starts the in-app scanner; in a browser it shows instructions.
 const SCAN_PATH: &str = "/app/skann";
-/// Where the web client sends "Slå på varsler" in the app; we ask iOS instead.
+/// Where the web client sends "Slå på varsler" in the app; we ask iOS or Android instead.
 const PUSH_PATH: &str = "/app/varsler";
 /// `?m=lett|medium|suksess` from the web client: UIKit haptics, the page stays.
 const HAPTIC_PATH: &str = "/app/haptikk";
@@ -25,7 +25,7 @@ enum Route {
     App,
     /// "Skann QR-kode": we open the camera instead.
     Scan,
-    /// "Slå på varsler": we ask iOS for notifications.
+    /// "Slå på varsler": we ask the system for notifications.
     Push,
     /// Force feedback for the opening animation.
     Haptic,
@@ -77,7 +77,7 @@ fn on_navigation(app: &AppHandle, url: &Url) -> bool {
         Route::App => {
             stop_scan(app); // "Avbryt" on the scan page leads back here
             // A gift page (also right after making one) is where push matters: ask once.
-            #[cfg(target_os = "ios")]
+            #[cfg(mobile)]
             if url.path().starts_with("/app/gave/") {
                 push::ask_once(app);
             }
@@ -88,7 +88,7 @@ fn on_navigation(app: &AppHandle, url: &Url) -> bool {
             false
         }
         Route::Push => {
-            #[cfg(target_os = "ios")]
+            #[cfg(mobile)]
             push::ask(app);
             false
         }
@@ -554,6 +554,61 @@ mod push {
     }
 }
 
+/// FCM. The Kotlin side (`gen/android/.../Push.kt`) asks for the permission, puts the token
+/// in the WebView's `fcm` cookie and opens a tapped push; MainActivity sets `app=android`.
+#[cfg(target_os = "android")]
+mod push {
+    use tauri::{
+        AppHandle, Manager, Runtime,
+        plugin::{Builder, PluginHandle, TauriPlugin},
+    };
+
+    pub struct Push<R: Runtime>(PluginHandle<R>);
+
+    pub fn init<R: Runtime>() -> TauriPlugin<R> {
+        Builder::new("pengegave-push")
+            .setup(|app, api| {
+                app.manage(Push(
+                    api.register_android_plugin("eu.pengegave.app", "PushPlugin")?,
+                ));
+                Ok(())
+            })
+            .build()
+    }
+
+    /// Off the UI thread, which the Kotlin side needs (see `Route::External`).
+    fn run(app: &AppHandle, command: &'static str) {
+        let app = app.clone();
+        std::thread::spawn(move || {
+            let push = &app.state::<Push<tauri::Wry>>().0;
+            let _ = push.run_mobile_plugin::<serde_json::Value>(command, ());
+        });
+    }
+
+    /// "Slå på varsler": ask, or open the notification settings if Android asked before.
+    pub fn ask(app: &AppHandle) {
+        run(app, "ask");
+    }
+
+    /// Like [`ask`], but only while Android has never asked.
+    pub fn ask_once(app: &AppHandle) {
+        run(app, "askOnce");
+    }
+
+    #[derive(serde::Deserialize)]
+    struct Pending {
+        url: Option<tauri::Url>,
+    }
+
+    /// In `setup`, before the window: the gift whose push was tapped to launch the app, to
+    /// start on. (Setup runs on Rust's own thread, not Android's UI thread.)
+    pub fn pending(app: &AppHandle) -> Option<tauri::Url> {
+        let push = &app.state::<Push<tauri::Wry>>().0;
+        let Pending { url } = push.run_mobile_plugin("pending", ()).ok()?;
+        url.filter(|u| super::route(u) == super::Route::App)
+    }
+}
+
 #[cfg(not(mobile))]
 fn start_scan(app: &AppHandle) {
     go(app, local("uten-kamera.html"));
@@ -573,10 +628,14 @@ pub fn run() {
         .plugin(tauri_plugin_deep_link::init());
     #[cfg(mobile)]
     let builder = builder.plugin(scanner::init());
+    #[cfg(target_os = "android")]
+    let builder = builder.plugin(push::init());
     builder
         .setup(|app| {
             let handle = app.handle().clone();
             let start = Url::parse(BASE)?.join("/app")?;
+            #[cfg(target_os = "android")]
+            let start = push::pending(app.handle()).unwrap_or(start);
             let window = WebviewWindowBuilder::new(app, "main", WebviewUrl::External(start))
                 .title("Pengegave")
                 .on_navigation(move |url| on_navigation(&handle, url))

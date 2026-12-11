@@ -139,10 +139,9 @@ What works as on iOS:
 
 Not there yet:
 
-- **Push.** Android WebView has no `PushManager` or `Notification` (checked in the emulator),
-  and the app has no native push yet. See "Push on Android" below; this needs a decision before
-  a store release. Until then the web client, on pages with `#push-status`, says
-  "Varsler virker ikke i denne nettleseren. På iPhone: …", which is wrong in this app.
+- **Push end to end.** FCM is built in (see "Push on Android" below) but needs the Firebase
+  project's `google-services.json` and the server's service account key before a push can
+  arrive. Tested so far without them: the permission flow and opening a tapped push.
 - **Pull-to-refresh.** Would need a `SwipeRefreshLayout` around the WebView in Kotlin.
 
 ### Toolchain
@@ -202,24 +201,37 @@ viewBox="0 0 512 512">…the inside of app-icon.svg…</svg></svg>`. (`android_f
 shrink SVGs.) Never run `cargo tauri icon` straight into `icons/` for Android: it rewrites the
 iOS icons too.
 
-### Push on Android
+### Push on Android (FCM)
 
-iOS gets pushes through APNs, which is part of the platform. Android's equivalent is Firebase
-Cloud Messaging; there is no push without Google's service on a normal Android phone (Chrome's
-own Web Push also goes through FCM). Options:
+Android WebView has no Web Push (no `PushManager`, no `Notification`), so the app uses
+Firebase Cloud Messaging, Android's counterpart to APNs, the same way the iOS shell uses APNs:
 
-1. **FCM in the app** (like APNs on iOS). A small Kotlin plugin gets the FCM token and puts it
-   in an `fcm` cookie; the server stores it on the device and sends a data message with only
-   `gift_id` through the FCM HTTP v1 API (a Google service account key, like the APNs `.p8`).
-   Needs a Firebase project and `google-services.json`, and adds the Firebase Messaging SDK
-   (Google's code in the app; no analytics if only `firebase-messaging` is added). Reliable,
-   what users expect. Data safety: the token is a "Device or other ID", already declared.
-2. **UnifiedPush**. The app registers with a distributor app (ntfy and others) and gets an
-   endpoint the server already knows how to use: it is Web Push (RFC 8030/8291), so
-   `WebPushNotifier` sends to it unchanged. No Google code, but users must install a
-   distributor first, or the app embeds the FCM distributor, which brings Firebase back.
-3. **Let Android users use the web app** (`/app` installed from Chrome), which already has
-   Web Push, and ship the Play app later. The Play app then adds scanning and App Links but no
-   push, which makes it worse than the web app at the main job.
+- `MainActivity` sets the `app=android` cookie before the first page loads; the web client then
+  sends «Slå på varsler» to `/app/varsler`, which the shell catches (`push::ask` in
+  `src/lib.rs`) and hands to `PushPlugin` in `gen/android/app/src/main/java/eu/pengegave/app/Push.kt`.
+- `PushPlugin` asks for `POST_NOTIFICATIONS` (Android 13+), or opens the app's notification
+  settings if Android asked before. A gift page asks once, as on iOS.
+- With permission, it fetches the FCM token on every launch and puts it in the `fcm` cookie;
+  the server stores it on the device the `pg_enhet` cookie names (`device.fcm_token`).
+- The server (`FcmNotifier` in `src/notify.rs`) sends through the FCM HTTP v1 API with a
+  service account key: the same fixed text as APNs and `data: {gift_id}`, nothing personal.
+  A token FCM calls `UNREGISTERED` is cleared.
+- Android shows the push itself while the app is in the background; `PushService` shows it
+  while the app is open. A tap opens `/app/gave/{gift_id}`, from a cold start too (the shell
+  starts the window on it, `push::pending`).
+- Only `firebase-messaging` is added (no Analytics, no Crashlytics).
 
-Recommendation: 1, decided by the owner, since it adds Google's SDK and a service account.
+Without `gen/android/app/google-services.json` the app builds and runs with push off
+(`FirebaseApp` is not set up, `Push.register` does nothing). To turn it on:
+
+1. Create a Firebase project (console.firebase.google.com; Google Analytics: off) and add an
+   Android app with package `eu.pengegave.app`.
+2. Download `google-services.json` into `gen/android/app/` and commit it (it is the project's
+   public config, not a secret).
+3. Project settings → Service accounts → Generate new private key. Put it on the server as
+   the `fcm` secret (`deploy/kustomization.yaml`); `FCM_SERVICE_ACCOUNT_FILE` points at it.
+   Unset or missing, Android pushes are only logged.
+
+Test on the emulator (its Play image has Google Play services): allow notifications, open a
+gift you gave from another device, and watch the notification; then tap it with the app
+closed. The server logs `FCM push failed` with Google's answer if something is off.
