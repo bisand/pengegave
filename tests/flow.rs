@@ -1049,6 +1049,33 @@ async fn apple_app_site_association(db: PgPool) {
 }
 
 #[sqlx::test]
+async fn android_asset_links(db: PgPool) {
+    let path = "/.well-known/assetlinks.json";
+    let mut state = AppState::new(db, Arc::new(Recorder::default()), "https://pengegave.eu");
+    let (st, _) = page(&app(state.clone()), path, None).await;
+    assert_eq!(st, StatusCode::NOT_FOUND);
+
+    state.android_cert_sha256 = Some("AA:BB, CC:DD".into());
+    let res = app(state)
+        .oneshot(Request::get(path).body(Body::empty()).unwrap())
+        .await
+        .unwrap();
+    assert_eq!(res.status(), StatusCode::OK);
+    assert_eq!(res.headers()[header::CONTENT_TYPE], "application/json");
+    let body = res.into_body().collect().await.unwrap().to_bytes();
+    let v: Value = serde_json::from_slice(&body).unwrap();
+    assert_eq!(
+        v[0]["relation"][0],
+        "delegate_permission/common.handle_all_urls"
+    );
+    assert_eq!(v[0]["target"]["package_name"], "eu.pengegave.app");
+    assert_eq!(
+        v[0]["target"]["sha256_cert_fingerprints"],
+        serde_json::json!(["AA:BB", "CC:DD"])
+    );
+}
+
+#[sqlx::test]
 async fn scan_link_and_browser_help(db: PgPool) {
     let (app, _) = setup(db);
     let (_, home) = page(&app, "/app", None).await;

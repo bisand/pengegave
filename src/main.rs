@@ -85,6 +85,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         });
     }
     state.apple_app_id = std::env::var("APPLE_APP_ID").ok();
+    state.android_cert_sha256 = std::env::var("ANDROID_CERT_SHA256").ok();
     let purge_db = state.db.clone();
     tokio::spawn(async move {
         let mut tick = tokio::time::interval(std::time::Duration::from_secs(60 * 60));

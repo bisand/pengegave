@@ -51,6 +51,9 @@ pub struct AppState {
     pub email_key: std::sync::Arc<[u8]>,
     /// "TEAMID.bundle.id" of the iOS app, for Universal Links. None = no AASA file.
     pub apple_app_id: Option<String>,
+    /// SHA-256 fingerprints of the Android app's signing certificates, comma-separated
+    /// ("AB:CD:..."), for App Links. None = no assetlinks.json.
+    pub android_cert_sha256: Option<String>,
     /// Open event streams per client IP on this replica, for [`api`]'s cap.
     pub streams:
         std::sync::Arc<std::sync::Mutex<std::collections::HashMap<std::net::IpAddr, usize>>>,
@@ -68,6 +71,7 @@ impl AppState {
             mailer: std::sync::Arc::new(LogMailer),
             email_key: std::sync::Arc::from(&b"dev-only-email-key"[..]),
             apple_app_id: None,
+            android_cert_sha256: None,
             streams: Default::default(),
         }
     }

@@ -1,4 +1,4 @@
-# Pengegave for iOS
+# Pengegave for iOS and Android
 
 A Tauri 2 shell around the giver app at https://pengegave.eu/app. No JavaScript of our own:
 `src/lib.rs` decides where each navigation goes.
@@ -113,6 +113,113 @@ done
 `stat`), system boot time (`systemUptime`) and active keyboards. After adding a dependency, check
 again with `nm -u` / `strings` on the built `Pengegave.debug.dylib`.
 
-## Not done yet
+## Android
 
-- Android.
+Same shell, same `src/lib.rs`. `gen/android` (the Gradle project) is committed; the package
+name is `eu.pengegave.app`, set in `tauri.android.conf.json` (iOS keeps `eu.pengegave.ios`).
+Store answers and the release checklist: `docs/PLAY_STORE.md`.
+
+What works as on iOS:
+
+- **Routing**: pengegave.eu stays in the WebView, everything else (`vipps://`, other sites)
+  goes to the system through the opener plugin (an `ACTION_VIEW` intent), from a thread of its
+  own: on Android the navigation callback runs on the UI thread, which the opener needs too.
+  Checked in the emulator: `https://` opens Chrome; `vipps://` fires the intent, which nothing
+  resolves without Vipps installed (then the tap does nothing, as on iOS). Whether Vipps
+  claims `vipps://` on Android needs a phone with Vipps.
+- **"Skann QR-kode"**: the barcode-scanner plugin's Kotlin side (CameraX + ML Kit), driven from
+  Rust as on iOS. Android asks for the camera on the first scan (`requestPermissions`).
+- **App Links**: `https://pengegave.eu/g/*` and `/app*` open in the app once the server serves
+  `/.well-known/assetlinks.json` with the signing certificate's SHA-256 (`ANDROID_CERT_SHA256`,
+  comma-separated; unset = 404). The deep-link plugin writes the `autoVerify` intent filter
+  into `AndroidManifest.xml` on every build.
+- **Haptics**: the web client's `navigator.vibrate`, which Android WebView supports (the
+  scanner plugin adds the `VIBRATE` permission). No `/app/haptikk` round trip as on iOS.
+- **Back**: the system back gesture goes back in the WebView (Tauri's activity).
+
+Not there yet:
+
+- **Push.** Android WebView has no `PushManager` or `Notification` (checked in the emulator),
+  and the app has no native push yet. See "Push on Android" below; this needs a decision before
+  a store release. Until then the web client, on pages with `#push-status`, says
+  "Varsler virker ikke i denne nettleseren. På iPhone: …", which is wrong in this app.
+- **Pull-to-refresh.** Would need a `SwipeRefreshLayout` around the WebView in Kotlin.
+
+### Toolchain
+
+Installed on this Mac without Android Studio:
+
+```sh
+brew install openjdk@17 android-commandlinetools      # the temurin cask needs sudo
+export JAVA_HOME=/opt/homebrew/opt/openjdk@17/libexec/openjdk.jdk/Contents/Home
+export ANDROID_HOME=~/Library/Android/sdk NDK_HOME=~/Library/Android/sdk/ndk/29.0.14206865
+yes | sdkmanager --sdk_root=$ANDROID_HOME --licenses
+sdkmanager --sdk_root=$ANDROID_HOME "cmdline-tools;latest" "platform-tools" "platforms;android-37.0" \
+  "build-tools;37.0.0" "ndk;29.0.14206865" "emulator" "system-images;android-36;google_apis_playstore;arm64-v8a"
+$ANDROID_HOME/cmdline-tools/latest/bin/avdmanager create avd -n pengegave \
+  -k "system-images;android-36;google_apis_playstore;arm64-v8a" -d pixel_8
+rustup target add aarch64-linux-android armv7-linux-androideabi i686-linux-android x86_64-linux-android
+```
+
+Put the three exports in your shell profile; `cargo tauri android` needs them.
+
+### Run
+
+```sh
+cd native
+~/Library/Android/sdk/emulator/emulator -avd pengegave &    # or plug in a phone with USB debugging
+cargo tauri android dev                                     # builds, installs and starts it
+cargo tauri android build --debug --apk --target aarch64    # just the .apk
+adb install -r gen/android/app/build/outputs/apk/universal/debug/app-universal-debug.apk
+adb shell am start -a android.intent.action.VIEW -d https://pengegave.eu/g/<token>   # a gift link
+cargo tauri android build --aab                             # release bundle for Play (needs signing)
+```
+
+The emulator's camera shows a test pattern, so the scanner opens but never reads a code; test
+scanning on a phone. `adb exec-out screencap` shows the camera area black; `adb emu screenrecord
+screenshot out.png` captures it. The launcher caches icons: after changing the icon, clear it
+with `adb shell pm clear com.google.android.apps.nexuslauncher`.
+
+To test App Links before the server knows the signing key, approve the domain by hand:
+`adb shell pm set-app-links-user-selection --user 0 --package eu.pengegave.app true pengegave.eu`.
+Debug builds allow WebView debugging: `adb forward tcp:9333 localabstract:webview_devtools_remote_$(adb shell pidof eu.pengegave.app)`,
+then `chrome://inspect` or the DevTools protocol on port 9333.
+
+### Icon
+
+Android draws adaptive icons: a foreground layer on a background colour, cut to the
+launcher's shape. The foreground is `icons/app-icon.svg` shrunk to 66 % so the banknote stays
+inside the round mask; the background is `#0f5c45`. To regenerate, put this next to a copy of
+the SVG and run `cargo tauri icon <dir>/m.json -o <dir>/out`, then copy
+`<dir>/out/android/*` into `gen/android/app/src/main/res/`:
+
+```json
+{ "default": "app-icon.svg", "bg_color": "#0f5c45", "android_fg": "fg.svg" }
+```
+
+`fg.svg` is `<svg viewBox="0 0 512 512"><svg x="87" y="87" width="338" height="338"
+viewBox="0 0 512 512">…the inside of app-icon.svg…</svg></svg>`. (`android_fg_scale` does not
+shrink SVGs.) Never run `cargo tauri icon` straight into `icons/` for Android: it rewrites the
+iOS icons too.
+
+### Push on Android
+
+iOS gets pushes through APNs, which is part of the platform. Android's equivalent is Firebase
+Cloud Messaging; there is no push without Google's service on a normal Android phone (Chrome's
+own Web Push also goes through FCM). Options:
+
+1. **FCM in the app** (like APNs on iOS). A small Kotlin plugin gets the FCM token and puts it
+   in an `fcm` cookie; the server stores it on the device and sends a data message with only
+   `gift_id` through the FCM HTTP v1 API (a Google service account key, like the APNs `.p8`).
+   Needs a Firebase project and `google-services.json`, and adds the Firebase Messaging SDK
+   (Google's code in the app; no analytics if only `firebase-messaging` is added). Reliable,
+   what users expect. Data safety: the token is a "Device or other ID", already declared.
+2. **UnifiedPush**. The app registers with a distributor app (ntfy and others) and gets an
+   endpoint the server already knows how to use: it is Web Push (RFC 8030/8291), so
+   `WebPushNotifier` sends to it unchanged. No Google code, but users must install a
+   distributor first, or the app embeds the FCM distributor, which brings Firebase back.
+3. **Let Android users use the web app** (`/app` installed from Chrome), which already has
+   Web Push, and ship the Play app later. The Play app then adds scanning and App Links but no
+   push, which makes it worse than the web app at the main job.
+
+Recommendation: 1, decided by the owner, since it adds Google's SDK and a service account.

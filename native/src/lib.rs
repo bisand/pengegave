@@ -1,6 +1,6 @@
 //! Native shell around the server-rendered giver app. No JavaScript of our own: the
 //! WebView shows https://pengegave.eu/app, Rust decides where each navigation goes,
-//! and the barcode scanner's Swift side is driven from Rust.
+//! and the barcode scanner's Swift (iOS) or Kotlin (Android) side is driven from Rust.
 
 use std::sync::atomic::{AtomicBool, Ordering};
 
@@ -49,7 +49,7 @@ fn route(url: &Url) -> Route {
 }
 
 /// The gift page a scanned code points at, or None for anything else.
-#[cfg_attr(not(target_os = "ios"), allow(dead_code))]
+#[cfg_attr(not(mobile), allow(dead_code))]
 fn gift_url(scanned: &str) -> Option<Url> {
     let url = Url::parse(scanned.trim()).ok()?;
     let token = url.path().strip_prefix("/g/")?;
@@ -99,7 +99,15 @@ fn on_navigation(app: &AppHandle, url: &Url) -> bool {
         }
         Route::External => {
             stop_scan(app);
+            #[cfg(not(target_os = "android"))]
             let _ = app.opener().open_url(url.as_str(), None::<&str>);
+            // Android runs this callback on the UI thread, and the opener's Kotlin side needs
+            // that thread too: calling it here hangs the app (ANR).
+            #[cfg(target_os = "android")]
+            {
+                let (app, url) = (app.clone(), url.to_string());
+                std::thread::spawn(move || app.opener().open_url(url, None::<&str>));
+            }
             false
         }
     }
@@ -111,15 +119,16 @@ fn go(app: &AppHandle, url: Url) {
     }
 }
 
-#[cfg(target_os = "ios")]
+#[cfg(mobile)]
 mod scanner {
     use tauri::{
         Runtime,
         plugin::{Builder, PluginHandle, TauriPlugin},
     };
-    // Links the plugin's Swift package; its own Rust side only offers a JS API.
+    // Links the plugin's Swift package / Android library; its own Rust side only offers a JS API.
     use tauri_plugin_barcode_scanner as _;
 
+    #[cfg(target_os = "ios")]
     tauri::ios_plugin_binding!(init_plugin_barcode_scanner);
 
     pub struct Scanner<R: Runtime>(pub PluginHandle<R>);
@@ -128,9 +137,12 @@ mod scanner {
         Builder::new("pengegave-scanner")
             .setup(|app, api| {
                 use tauri::Manager;
-                app.manage(Scanner(
-                    api.register_ios_plugin(init_plugin_barcode_scanner)?,
-                ));
+                #[cfg(target_os = "ios")]
+                let handle = api.register_ios_plugin(init_plugin_barcode_scanner)?;
+                #[cfg(target_os = "android")]
+                let handle = api
+                    .register_android_plugin("app.tauri.barcodescanner", "BarcodeScannerPlugin")?;
+                app.manage(Scanner(handle));
                 Ok(())
             })
             .build()
@@ -142,21 +154,22 @@ mod scanner {
     }
 }
 
-#[cfg(target_os = "ios")]
+#[cfg(mobile)]
 fn start_scan(app: &AppHandle) {
     use scanner::{Scanned, Scanner};
     if SCANNING.swap(true, Ordering::SeqCst) {
         return;
     }
     let app = app.clone();
-    // run_mobile_plugin blocks until a code is read, and the Swift side needs the main thread.
+    // run_mobile_plugin blocks until a code is read, and the native side needs the main thread.
     std::thread::spawn(move || {
+        let scanner = &app.state::<Scanner<tauri::Wry>>().0;
+        // iOS asks for the camera inside "scan"; Android's "scan" fails until it is granted.
+        #[cfg(target_os = "android")]
+        let _ = scanner.run_mobile_plugin::<serde_json::Value>("requestPermissions", ());
         go(&app, local("skann.html"));
         let args = serde_json::json!({ "windowed": true, "formats": ["QR_CODE"] });
-        let res = app
-            .state::<Scanner<tauri::Wry>>()
-            .0
-            .run_mobile_plugin::<Scanned>("scan", args);
+        let res = scanner.run_mobile_plugin::<Scanned>("scan", args);
         let still_here = SCANNING.swap(false, Ordering::SeqCst);
         match res {
             Ok(s) => go(
@@ -169,7 +182,7 @@ fn start_scan(app: &AppHandle) {
     });
 }
 
-#[cfg(target_os = "ios")]
+#[cfg(mobile)]
 fn stop_scan(app: &AppHandle) {
     if SCANNING.swap(false, Ordering::SeqCst) {
         let app = app.clone();
@@ -190,16 +203,17 @@ mod haptic {
     pub fn play(query: &str) {
         // UIImpactFeedbackStyle: 0 light, 1 medium; UINotificationFeedbackType: 0 success.
         let impact = |style: i64| unsafe {
-            let g: Retained<AnyObject> =
-                msg_send![msg_send![class!(UIImpactFeedbackGenerator), alloc], initWithStyle: style];
+            let g: Retained<AnyObject> = msg_send![msg_send![class!(UIImpactFeedbackGenerator), alloc], initWithStyle: style];
             let _: () = msg_send![&g, impactOccurred];
         };
         match query {
             "m=lett" => impact(0),
             "m=medium" => impact(1),
             "m=suksess" => unsafe {
-                let g: Retained<AnyObject> =
-                    msg_send![msg_send![class!(UINotificationFeedbackGenerator), alloc], init];
+                let g: Retained<AnyObject> = msg_send![
+                    msg_send![class!(UINotificationFeedbackGenerator), alloc],
+                    init
+                ];
                 let _: () = msg_send![&g, notificationOccurred: 0i64];
             },
             _ => {}
@@ -540,12 +554,12 @@ mod push {
     }
 }
 
-#[cfg(not(target_os = "ios"))]
+#[cfg(not(mobile))]
 fn start_scan(app: &AppHandle) {
     go(app, local("uten-kamera.html"));
 }
 
-#[cfg(not(target_os = "ios"))]
+#[cfg(not(mobile))]
 fn stop_scan(_: &AppHandle) {
     SCANNING.store(false, Ordering::SeqCst);
 }
@@ -557,7 +571,7 @@ pub fn run() {
     let builder = tauri::Builder::default()
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_deep_link::init());
-    #[cfg(target_os = "ios")]
+    #[cfg(mobile)]
     let builder = builder.plugin(scanner::init());
     builder
         .setup(|app| {
@@ -579,7 +593,7 @@ pub fn run() {
             push::install(app.handle());
             #[cfg(not(target_os = "ios"))]
             let _ = window;
-            // Universal Links: a gift QR code scanned with the iPhone camera, or a shared link.
+            // Universal Links / App Links: a gift QR code scanned with the camera, or a shared link.
             // Through on_navigation, so /app/skann and /app/varsler links work from outside too.
             let open = |app: &AppHandle, urls: Vec<Url>| {
                 if let Some(url) = urls

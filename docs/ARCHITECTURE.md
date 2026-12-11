@@ -43,7 +43,7 @@ Alt skrives i Rust. Det eneste unntaket er service workeren, siden nettleseren k
 | Sanntid | Server-Sent Events, fordelt mellom replikaer med Postgres `LISTEN/NOTIFY` | Ferdig (`/api/g/{token}/events`) |
 | QR | crate `qrcode`, SVG | Ferdig |
 | Service worker | `static/sw.js`, ca. 50 linjer JS: viser varselet, åpner gaven ved trykk, viser en egen «Du er uten nett»-side når en side ikke kan lastes | Ferdig |
-| Native apper | iOS og Android rundt samme web-UI (Tauri 2), native push | iOS-skall i `native/` (QR-skanning, Universal Links, APNs-push); mangler Android |
+| Native apper | iOS og Android rundt samme web-UI (Tauri 2), native push | iOS-skall i `native/` (QR-skanning, Universal Links, APNs-push); Android-skall (QR-skanning, App Links) uten push ennå |
 | Drift | Statisk musl-binær i scratch-image, Hetzner-klyngen (k3s, Flux) | Manifester i `deploy/`, ikke rullet ut |
 
 ## Skalering
