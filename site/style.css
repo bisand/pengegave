@@ -214,7 +214,7 @@ section > p, .spleis-tekst p, .kilde p { font-size: clamp(1.125rem, 1.6vw, 1.3re
 /* ---------- how it works: a pinned phone, steps scroll past ---------- */
 .slik { padding: clamp(5rem, 12vw, 9rem) max(1.25rem, 5vw) clamp(3rem, 8vw, 6rem); background: var(--papp); }
 .slik .seksjon-tittel { max-width: 1180px; margin: 0 auto; }
-.slik-grid { max-width: 1180px; margin: 0 auto; display: grid; grid-template-columns: 1fr minmax(280px, 380px); gap: 4rem; timeline-scope: --s1, --s2, --s3, --s4; }
+.slik-grid { max-width: 1180px; margin: 0 auto; display: grid; grid-template-columns: 1fr minmax(280px, 380px); gap: 4rem; timeline-scope: --s1, --s2, --s3; }
 .festet { grid-column: 2; grid-row: 1; position: sticky; top: var(--topp); height: calc(100svh - var(--topp)); display: grid; place-items: center; }
 .steg { grid-column: 1; grid-row: 1; list-style: none; margin: 0; padding: 0; counter-reset: steg; }
 .steg li { counter-increment: steg; min-height: 85svh; display: flex; flex-direction: column; justify-content: center; max-width: 30em; }
@@ -226,7 +226,6 @@ section > p, .spleis-tekst p, .kilde p { font-size: clamp(1.125rem, 1.6vw, 1.3re
 .steg li.t1 { view-timeline-name: --s1; }
 .steg li.t2 { view-timeline-name: --s2; }
 .steg li.t3 { view-timeline-name: --s3; }
-.steg li.t4 { view-timeline-name: --s4; }
 
 .telefon {
   position: relative; display: grid; width: min(340px, 100%);
@@ -243,7 +242,6 @@ section > p, .spleis-tekst p, .kilde p { font-size: clamp(1.125rem, 1.6vw, 1.3re
     /* Each screen fades in over the one before as its step reaches mid-screen. */
     .festet .telefon img + img { animation: skjerm linear both; animation-range: cover 22% cover 36%; }
     .festet .telefon img.t3 { animation-timeline: --s3; }
-    .festet .telefon img.t4 { animation-timeline: --s4; }
     .festet .telefon { animation: telefon-inn linear both; animation-range: entry 0% cover 45%; }
     .festet .telefon.t1 { animation-timeline: --s1; }
     .festet .telefon.t2 { animation-timeline: --s2; }
@@ -261,8 +259,9 @@ section > p, .spleis-tekst p, .kilde p { font-size: clamp(1.125rem, 1.6vw, 1.3re
   .telefon.inline { display: grid; width: min(300px, 74vw); margin: 2.5rem auto 0; }
 }
 
-/* ---------- from printer to gift: print, wrap, give, scan ----------
-   Everything on the desk is sized in --u, a hundredth of the desk's width. */
+/* ---------- from printer to gift and back: print, wrap, give, open, scan, notify ----------
+   Everything on the desk is sized in --u, a hundredth of the desk's width. Without
+   scroll-driven animations it shows the opened box, the card and the opened gift on the phone. */
 .skjult-tekst { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 .pakk { background: var(--papp); color: var(--blekk); overflow-x: clip; }
 .pakk-scene {
@@ -277,7 +276,7 @@ section > p, .spleis-tekst p, .kilde p { font-size: clamp(1.125rem, 1.6vw, 1.3re
 .bord > * { position: absolute; }
 
 .skriver {
-  left: calc(var(--u) * 19); top: calc(var(--u) * 6); width: calc(var(--u) * 62); height: calc(var(--u) * 18);
+  z-index: 3; left: calc(var(--u) * 19); top: calc(var(--u) * 6); width: calc(var(--u) * 62); height: calc(var(--u) * 18);
   border-radius: calc(var(--u) * 3) calc(var(--u) * 3) calc(var(--u) * 1.5) calc(var(--u) * 1.5);
   background: linear-gradient(#4a4844, #2b2a27 55%, #1f1e1c);
   box-shadow: 0 calc(var(--u) * 2) calc(var(--u) * 4) rgb(20 19 17 / .3), inset 0 1px 0 rgb(255 255 255 / .12);
@@ -291,16 +290,16 @@ section > p, .spleis-tekst p, .kilde p { font-size: clamp(1.125rem, 1.6vw, 1.3re
   content: ""; position: absolute; left: 20%; right: 20%; bottom: calc(var(--u) * 3); height: calc(var(--u) * 1.2);
   background: #0d0d0c; border-radius: 99px;
 }
-.lys { position: absolute; top: calc(var(--u) * 3.5); right: calc(var(--u) * 4); width: calc(var(--u) * 1.4); aspect-ratio: 1; border-radius: 50%; background: #5fd38d; box-shadow: 0 0 calc(var(--u) * 1.5) #5fd38d; }
+.lampe { position: absolute; top: calc(var(--u) * 3.5); right: calc(var(--u) * 4); width: calc(var(--u) * 1.4); aspect-ratio: 1; border-radius: 50%; background: #5fd38d; box-shadow: 0 0 calc(var(--u) * 1.5) #5fd38d; }
 
 .kortflate { background: var(--papir); color: var(--blekk); overflow: hidden; display: grid; justify-items: center; align-content: start; text-align: center; box-shadow: 0 calc(var(--u) * 1) calc(var(--u) * 3) rgb(20 19 17 / .18); }
 .kortflate .strimmel { position: absolute; inset: 0 0 auto; background: var(--rod); }
 .kode { display: block; aspect-ratio: 1; background: #fff url(img/qr.svg) center / 84% no-repeat; }
 
 .ark {
-  left: calc(var(--u) * 33); top: calc(var(--u) * 21); width: calc(var(--u) * 34); height: calc(var(--u) * 48);
+  z-index: 1; left: calc(var(--u) * 33); top: calc(var(--u) * 21); width: calc(var(--u) * 34); height: calc(var(--u) * 48);
   padding: calc(var(--u) * 4.5) calc(var(--u) * 3) 0; border-radius: calc(var(--u) * .6); gap: calc(var(--u) * .4);
-  opacity: 0; z-index: 2;
+  opacity: 0;
 }
 .ark .strimmel { height: calc(var(--u) * 1.8); }
 .ark .til { font-size: calc(var(--u) * 1.8); color: var(--dempet); }
@@ -309,16 +308,23 @@ section > p, .spleis-tekst p, .kilde p { font-size: clamp(1.125rem, 1.6vw, 1.3re
 .ark .kode { width: calc(var(--u) * 17); margin-top: calc(var(--u) * 2); border-radius: calc(var(--u) * .8); box-shadow: 0 0 0 1px #e8e2d4; }
 .ark .liten { font: 600 calc(var(--u) * 1.4) var(--serif); margin-top: calc(var(--u) * .6); }
 
-.pakke { left: calc(var(--u) * 28); top: calc(var(--u) * 46); width: calc(var(--u) * 44); height: calc(var(--u) * 40); translate: -8% -4%; scale: 1.15; }
+/* The box: the card waits inside, behind the front; the lid sits on top. */
+.pakke { z-index: 2; left: calc(var(--u) * 26); top: calc(var(--u) * 44); width: calc(var(--u) * 48); height: calc(var(--u) * 42); translate: -16% -2%; scale: 1.05; }
 .pakke > * { position: absolute; }
-.kartong, .innpakning { inset: 0; border-radius: calc(var(--u) * 1.5); }
+.ark-inni { left: 14.6%; top: auto; bottom: 1%; width: 70.8%; height: 114.3%; transform-origin: 50% 100%; opacity: 1; translate: 0 -78%; }
+.kasse { z-index: 2; left: 4%; right: 4%; bottom: 0; height: 74%; }
+.kasse > * { position: absolute; }
+.kartong, .innpakning { inset: 0; border-radius: calc(var(--u) * 1.2); }
 .kartong { background: linear-gradient(90deg, #c9a36b, #d8b47c 40%, #b98f56); box-shadow: 0 calc(var(--u) * 3) calc(var(--u) * 5) rgb(20 19 17 / .3); }
-.kartong::after { content: ""; position: absolute; left: 0; right: 0; top: 44%; height: 12%; background: rgb(255 255 255 / .25); }
+.kartong::after { content: ""; position: absolute; left: 0; right: 0; top: 0; height: 14%; background: rgb(0 0 0 / .12); }
 .innpakning { background: repeating-linear-gradient(135deg, rgb(255 255 255 / .07) 0 calc(var(--u) * 2), transparent 0 calc(var(--u) * 4)), linear-gradient(90deg, #d8324f, #c8102e 35%, #a50d26); }
-.snor-v { left: 50%; top: 0; bottom: 0; width: calc(var(--u) * 5); translate: -50% 0; transform-origin: bottom; }
-.snor-h { left: 0; right: 0; top: 40%; height: calc(var(--u) * 5); transform-origin: left; }
-.snor-v, .snor-h { background: linear-gradient(90deg, #f7d774, var(--gull) 45%, #c9962b); }
-.snor-h { background: linear-gradient(#f7d774, var(--gull) 45%, #c9962b); }
+.lokk2 {
+  z-index: 3; left: 0; right: 0; top: 10%; height: 17%; border-radius: calc(var(--u) * 1.2);
+  background: linear-gradient(90deg, #e0405c, #c8102e 35%, #ad0e29); box-shadow: 0 calc(var(--u) * .6) calc(var(--u) * 1.2) rgb(0 0 0 / .25);
+  opacity: 0;
+}
+.lokk2 > * { position: absolute; }
+.snor-v { left: 50%; top: 0; bottom: 0; width: calc(var(--u) * 5); translate: -50% 0; transform-origin: bottom; background: linear-gradient(90deg, #f7d774, var(--gull) 45%, #c9962b); }
 .rosett { left: 50%; top: calc(var(--u) * -8); width: calc(var(--u) * 22); height: calc(var(--u) * 9); translate: -50% 0; transform-origin: 50% 100%; }
 .rosett::before, .rosett::after {
   content: ""; position: absolute; bottom: 0; width: 48%; height: 100%;
@@ -326,18 +332,13 @@ section > p, .spleis-tekst p, .kilde p { font-size: clamp(1.125rem, 1.6vw, 1.3re
 }
 .rosett::before { left: 0; rotate: -20deg; transform-origin: 100% 100%; }
 .rosett::after { right: 0; rotate: 20deg; transform-origin: 0 100%; }
-.lapp { right: calc(var(--u) * -4); top: calc(var(--u) * 6); width: calc(var(--u) * 13); height: calc(var(--u) * 18.4); padding-top: calc(var(--u) * 1.8); border-radius: calc(var(--u) * .5); rotate: 8deg; gap: calc(var(--u) * 1); }
-.lapp .strimmel { height: calc(var(--u) * .8); }
-.lapp .navn { font: 600 calc(var(--u) * 1.9)/1 var(--serif); }
-.lapp .kode { width: calc(var(--u) * 7.5); }
 
-.skanner { z-index: 3; left: calc(var(--u) * 62); top: calc(var(--u) * 24); width: calc(var(--u) * 31); rotate: -4deg; box-shadow: 0 0 0 1.5px #3a3936 inset, 0 calc(var(--u) * 4) calc(var(--u) * 8) rgb(20 19 17 / .45); }
-.kamera {
-  position: relative; aspect-ratio: 476 / 1036; border-radius: 12.8% / 5.9%; overflow: hidden;
-  background: radial-gradient(70% 45% at 50% 50%, #c8102e, #6f0a1c 70%, #2a0a10);
-  display: grid; place-items: center;
-}
-.oy { position: absolute; top: 2.5%; left: 50%; width: 32%; height: 3.6%; translate: -50% 0; background: #000; border-radius: 99px; }
+/* The recipient's phone: camera first, then the gift itself. */
+.bord > .telefon { width: calc(var(--u) * 31); box-shadow: 0 0 0 1.5px #3a3936 inset, 0 calc(var(--u) * 4) calc(var(--u) * 8) rgb(20 19 17 / .45); }
+.skanner { z-index: 4; left: calc(var(--u) * 60); top: calc(var(--u) * 18); rotate: -4deg; }
+.kamera, .laas { grid-area: 1 / 1; position: relative; aspect-ratio: 476 / 1036; border-radius: 12.8% / 5.9%; overflow: hidden; }
+.kamera { background: radial-gradient(70% 45% at 50% 50%, #fffdf8, #d9d2c2 70%, #8c8473); display: grid; place-items: center; opacity: 0; }
+.oy { position: absolute; z-index: 1; top: 2.5%; left: 50%; width: 32%; height: 3.6%; translate: -50% 0; background: #000; border-radius: 99px; }
 .sikte { position: relative; width: 66%; aspect-ratio: 1; padding: 8%; --g: var(--gull);
   background:
     linear-gradient(var(--g), var(--g)) 0 0 / 24% 3px, linear-gradient(var(--g), var(--g)) 0 0 / 3px 24%,
@@ -346,75 +347,126 @@ section > p, .spleis-tekst p, .kilde p { font-size: clamp(1.125rem, 1.6vw, 1.3re
     linear-gradient(var(--g), var(--g)) 100% 100% / 24% 3px, linear-gradient(var(--g), var(--g)) 100% 100% / 3px 24%;
   background-repeat: no-repeat;
 }
-.sikte .kode { width: 100%; border-radius: 4px; rotate: 6deg; }
+.sikte .kode { width: 100%; border-radius: 4px; rotate: 4deg; }
 .linje { position: absolute; left: 4%; right: 4%; top: 50%; height: 2px; background: var(--gull); box-shadow: 0 0 10px 2px rgb(242 193 78 / .7); opacity: 0; }
-.banner {
-  position: absolute; top: 8%; left: 5%; right: 5%; padding: .5em .8em; border-radius: 1em;
-  background: rgb(255 255 255 / .94); color: var(--blekk); font-size: clamp(.55rem, calc(var(--u) * 1.9), .85rem); line-height: 1.3; text-align: left;
+.banner, .varsel {
+  position: absolute; left: 5%; right: 5%; padding: .55em .8em; border-radius: 1em;
+  background: rgb(255 255 255 / .92); color: var(--blekk); font-size: clamp(.5rem, calc(var(--u) * 1.75), .8rem); line-height: 1.3; text-align: left;
   box-shadow: 0 .4em 1em rgb(0 0 0 / .25);
 }
-.banner b { display: block; }
+.banner { top: 8%; }
+.banner b, .varsel b { display: block; }
+.skanner .vis-gave { opacity: 0; }
+
+/* The giver's phone: a lock screen and the notification. */
+.giver { z-index: 5; left: calc(var(--u) * 34.5); top: calc(var(--u) * 14.5); scale: 1.35; opacity: 0; }
+.laas { background: radial-gradient(90% 60% at 50% 20%, #2a7a5e, var(--skog) 70%, #082a20); color: #f6efdc; display: grid; justify-items: center; align-content: start; padding-top: 16%; }
+.dato { font-size: calc(var(--u) * 1.5); opacity: .85; }
+.klokke { font: 600 calc(var(--u) * 7)/1.1 system-ui, sans-serif; letter-spacing: -0.02em; }
+.varsel { top: 40%; display: grid; grid-template-columns: auto 1fr; column-gap: .6em; }
+.varsel .app { grid-row: span 3; width: 2.4em; aspect-ratio: 1; border-radius: .55em; background: url(img/ikon.svg) center / cover; }
+.varsel .fra { display: flex; justify-content: space-between; color: var(--dempet); font-size: .85em; }
+.varsel .fra i { font-style: normal; }
 
 @supports (animation-timeline: view()) {
   @media (prefers-reduced-motion: no-preference) {
-    .pakk { height: 460svh; view-timeline: --pakk block; }
+    .pakk { height: 780svh; view-timeline: --pakk block; }
     .pakk-scene { position: sticky; top: 0; height: 100svh; padding-block: calc(var(--topp) + 2svh) 2svh; }
-    .pakk-tekst { display: grid; gap: 0; }
+    .pakk-tekst { gap: 0; }
     .pakk-tekst li { grid-area: 1 / 1; }
-    .pakk :is(.pakk-tekst li, .skriver, .ark, .pakke, .innpakning, .snor-v, .snor-h, .rosett, .lapp, .skanner, .linje, .banner) {
+    .pakk :is(.pakk-tekst li, .skriver, .ark, .pakke, .innpakning, .kasse .snor-v, .lokk2, .rosett, .skanner, .kamera, .linje, .banner, .vis-gave, .vis-apnet, .giver, .varsel) {
       animation-timeline: --pakk; animation-range: contain 0% contain 100%;
       animation-fill-mode: both; animation-timing-function: linear;
     }
     .pakk-tekst li { animation-name: tekst; }
-    .pakk-tekst li:nth-child(1) { animation-name: tekst-forst; animation-range: contain 0% contain 26%; }
-    .pakk-tekst li:nth-child(2) { animation-range: contain 26% contain 63%; }
-    .pakk-tekst li:nth-child(3) { animation-range: contain 63% contain 79%; }
-    .pakk-tekst li:nth-child(4) { animation-name: tekst-sist; animation-range: contain 79% contain 100%; }
+    .pakk .pakk-tekst li:nth-child(1) { animation-name: tekst-forst; animation-range: contain 0% contain 13%; }
+    .pakk .pakk-tekst li:nth-child(2) { animation-range: contain 13% contain 37%; }
+    .pakk .pakk-tekst li:nth-child(3) { animation-range: contain 37% contain 47%; }
+    .pakk .pakk-tekst li:nth-child(4) { animation-range: contain 47% contain 59%; }
+    .pakk .pakk-tekst li:nth-child(5) { animation-range: contain 59% contain 81%; }
+    .pakk .pakk-tekst li:nth-child(6) { animation-name: tekst-sist; animation-range: contain 81% contain 100%; }
     .skriver { animation-name: p-skriver; }
     .ark { animation-name: p-ark; }
+    .ark-inni { animation-name: p-ark-inni; }
     .pakke { animation-name: p-pakke; }
     .innpakning { animation-name: p-innpakning; }
-    .snor-v { animation-name: p-snor-v; }
-    .snor-h { animation-name: p-snor-h; }
+    .kasse .snor-v { animation-name: p-snor-v; }
+    .lokk2 { animation-name: p-lokk; }
     .rosett { animation-name: p-rosett; }
-    .lapp { animation-name: p-lapp; }
     .skanner { animation-name: p-skanner; }
+    .kamera { animation-name: p-kamera; }
     .linje { animation-name: p-linje; }
     .banner { animation-name: p-banner; }
-    .lys { animation: blink 1.2s steps(2) infinite; }
+    .vis-gave { animation-name: p-vis-gave; }
+    .vis-apnet { animation-name: p-vis-apnet; }
+    .giver { animation-name: p-giver; }
+    .varsel { animation-name: p-varsel; }
+    .lampe { animation: blink 1.2s steps(2) infinite; }
   }
 }
 @keyframes blink { 50% { opacity: .35; } }
 @keyframes tekst { 0% { opacity: 0; translate: 0 1.5rem; } 14%, 86% { opacity: 1; translate: 0 0; } 100% { opacity: 0; translate: 0 -1.5rem; } }
 @keyframes tekst-forst { 0%, 86% { opacity: 1; translate: 0 0; } 100% { opacity: 0; translate: 0 -1.5rem; } }
 @keyframes tekst-sist { 0% { opacity: 0; translate: 0 1.5rem; } 14%, 100% { opacity: 1; translate: 0 0; } }
-@keyframes p-skriver { 0%, 22% { opacity: 1; translate: 0 0; } 30%, 100% { opacity: 0; translate: 0 -60%; } }
+
+/* print 0–13 */
+@keyframes p-skriver { 0%, 12% { opacity: 1; translate: 0 0; } 17%, 100% { opacity: 0; translate: 0 -60%; } }
+/* the printed card hovers over the box, then drops in behind its front */
 @keyframes p-ark {
-  0%, 3% { opacity: 1; translate: 0 -100%; clip-path: inset(100% 0 0 0); scale: 1; rotate: 0deg; }
-  20%, 24% { translate: 0 0; clip-path: inset(0 0 0 0); scale: 1; rotate: 0deg; }
-  32%, 54% { translate: -82% -26%; scale: .62; rotate: -6deg; opacity: 1; }
-  62% { translate: 57.4% 38.3%; scale: .382; rotate: 8deg; opacity: 1; }
-  64%, 100% { translate: 57.4% 38.3%; scale: .382; rotate: 8deg; opacity: 0; clip-path: inset(0 0 0 0); }
+  0%, 2% { opacity: 1; translate: 0 -100%; clip-path: inset(100% 0 0 0); scale: 1; }
+  12%, 14% { translate: 0 0; clip-path: inset(0 0 0 0); scale: 1; }
+  19%, 20% { translate: 0 -31%; scale: .62; opacity: 1; }
+  25% { translate: 0 54%; scale: .62; opacity: 1; }
+  26%, 100% { translate: 0 54%; scale: .62; opacity: 0; clip-path: inset(0 0 0 0); }
 }
+/* wrap 19–36, give 37–46, shake 47–51, then dim behind the phone and leave */
 @keyframes p-pakke {
-  0%, 27% { translate: 0 35%; scale: 1; rotate: 0deg; opacity: 0; }
-  36%, 64% { translate: 0 0; scale: 1; rotate: 0deg; opacity: 1; }
-  70% { translate: -4% -10%; scale: 1.1; rotate: -4deg; }
-  77%, 100% { translate: -8% -4%; scale: 1.15; rotate: 0deg; opacity: 1; }
+  0%, 13% { translate: 0 40%; scale: 1; rotate: 0deg; opacity: 0; }
+  19%, 37% { translate: 0 0; scale: 1; rotate: 0deg; opacity: 1; }
+  42% { translate: -8% -10%; scale: 1.1; rotate: -4deg; }
+  46%, 47% { translate: -16% -2%; scale: 1.05; rotate: 0deg; }
+  48% { rotate: -4deg; } 49% { rotate: 4deg; } 50% { rotate: -6deg; scale: 1.1 1; }
+  51% { rotate: 0deg; scale: 1.05; }
+  70% { opacity: 1; }
+  74%, 81% { opacity: .15; }
+  84%, 100% { translate: -16% -2%; scale: 1.05; rotate: 0deg; opacity: 0; }
 }
-@keyframes p-innpakning { 0%, 37% { clip-path: inset(0 100% 0 0); } 46%, 100% { clip-path: inset(0 0 0 0); } }
-@keyframes p-snor-v { 0%, 46% { scale: 1 0; } 50%, 100% { scale: 1 1; } }
-@keyframes p-snor-h { 0%, 48% { scale: 0 1; } 52%, 100% { scale: 1 1; } }
-@keyframes p-rosett { 0%, 52% { scale: 0; opacity: 0; } 56% { scale: 1.2; opacity: 1; } 58%, 100% { scale: 1; opacity: 1; } }
-@keyframes p-lapp { 0%, 62% { opacity: 0; } 64%, 100% { opacity: 1; } }
-@keyframes p-skanner { 0%, 77% { translate: 40% 140%; rotate: 14deg; opacity: 0; } 79% { opacity: 1; } 88%, 100% { translate: 0 0; rotate: -4deg; opacity: 1; } }
-@keyframes p-linje { 0%, 86% { top: 12%; opacity: 0; } 87% { opacity: 1; } 94% { top: 88%; opacity: 1; } 96%, 100% { top: 88%; opacity: 0; } }
-@keyframes p-banner { 0%, 94% { translate: 0 -170%; opacity: 0; } 98%, 100% { translate: 0 0; opacity: 1; } }
+@keyframes p-innpakning { 0%, 28% { clip-path: inset(0 100% 0 0); } 32%, 100% { clip-path: inset(0 0 0 0); } }
+@keyframes p-snor-v { 0%, 32% { scale: 1 0; } 34%, 100% { scale: 1 1; } }
+@keyframes p-lokk {
+  0%, 25% { translate: 0 -300%; rotate: 0deg; opacity: 0; }
+  28%, 51% { translate: 0 0; rotate: 0deg; opacity: 1; }
+  55% { translate: -70% -380%; rotate: -40deg; opacity: 1; }
+  58%, 100% { translate: -110% -480%; rotate: -60deg; opacity: 0; }
+}
+@keyframes p-rosett { 0%, 33% { scale: 0; } 35% { scale: 1.2; } 36%, 100% { scale: 1; } }
+/* open 52–58: the card rises out of the box */
+@keyframes p-ark-inni {
+  0%, 51% { translate: 0 0; scale: .6; opacity: 0; }
+  52% { opacity: 1; }
+  58%, 100% { translate: 0 -78%; scale: 1; opacity: 1; }
+}
+/* scan 59–69, the gift on the phone 70–81, then the phone leaves */
+@keyframes p-skanner {
+  0%, 58% { translate: 40% 140%; rotate: 14deg; scale: 1; opacity: 0; }
+  59% { opacity: 1; }
+  64%, 69% { translate: 0 0; rotate: -4deg; scale: 1; }
+  74%, 81% { translate: -82% 0; rotate: 0deg; scale: 1.3; opacity: 1; }
+  85%, 100% { translate: -260% 0; rotate: -10deg; scale: 1.3; opacity: 0; }
+}
+@keyframes p-kamera { 0%, 70% { opacity: 1; } 72%, 100% { opacity: 0; } }
+@keyframes p-linje { 0%, 64% { top: 12%; opacity: 0; } 65% { opacity: 1; } 68% { top: 88%; opacity: 1; } 69%, 100% { top: 88%; opacity: 0; } }
+@keyframes p-banner { 0%, 66% { translate: 0 -170%; opacity: 0; } 68%, 100% { translate: 0 0; opacity: 1; } }
+@keyframes p-vis-gave { 0%, 71% { opacity: 0; } 73%, 100% { opacity: 1; } }
+@keyframes p-vis-apnet { 0%, 76% { opacity: 0; } 79%, 100% { opacity: 1; } }
+/* notify 82–100 */
+@keyframes p-giver { 0%, 82% { translate: 0 110%; rotate: 8deg; opacity: 0; } 83% { opacity: 1; } 88%, 100% { translate: 0 0; rotate: 0deg; opacity: 1; } }
+@keyframes p-varsel { 0%, 89% { translate: 0 -60%; opacity: 0; scale: .95; } 93%, 100% { translate: 0 0; opacity: 1; scale: 1; } }
 
 @media (max-width: 860px) {
   .pakk-scene { grid-template-columns: 1fr; justify-items: center; text-align: center; align-content: center; gap: 1.5rem; }
   .pakk-tekst li { margin-inline: auto; }
-  .bord { --s: min(92vw, 58svh); }
+  .bord { --s: min(92vw, 56svh); }
   .skanner { left: calc(var(--u) * 58); }
 }
 

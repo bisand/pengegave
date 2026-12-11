@@ -64,40 +64,49 @@
   </div>
 </section>
 
-<!-- From printer to gift, driven by scroll like the hero: print, wrap, give, scan. -->
+<!-- From printer to gift and back to the giver, driven by scroll like the hero. -->
 <section class="pakk" aria-labelledby="h-pakk">
   <div class="pakk-scene">
     <h2 id="h-pakk" class="skjult-tekst">Fra skriver til gave</h2>
     <ol class="pakk-tekst">
       <li><strong>Skriv ut kortet</strong> A6, A5 eller A4 på en vanlig skriver. Eller send lenken.</li>
-      <li><strong>Pakk det inn</strong> Kortet blir gavens merkelapp, eller legges i pakken.</li>
+      <li><strong>Pakk det inn</strong> Gavekortet legges i pakken, som en hvilken som helst gave.</li>
       <li><strong>Gi det bort</strong> Under treet, på bursdagsbordet, i posten.</li>
-      <li><strong>Skann koden</strong> Kameraet på telefonen er alt mottakeren trenger.</li>
+      <li><strong>Pakk opp</strong> Inni ligger gavekortet med QR-koden.</li>
+      <li><strong>Skann koden</strong> Gaven åpnes på telefonen, med animasjon og lyd. Mottakeren trenger verken app eller konto.</li>
+      <li><strong>Du får beskjed</strong> I samme øyeblikk får du et varsel om å sende pengene.</li>
     </ol>
     <div class="bord" aria-hidden="true">
-      <div class="skriver"><span class="lys"></span></div>
+      <div class="skriver"><span class="lampe"></span></div>
       <div class="ark kortflate">
-        <span class="strimmel"></span>
-        <span class="til">Til</span>
-        <span class="navn">Mormor</span>
-        <span class="hilsen">God jul, kjære mormor!</span>
-        <span class="kode"></span>
-        <span class="liten">Skann koden for å åpne gaven</span>
-        <span class="hilsen">fra Ola og Kari</span>
+        <span class="strimmel"></span><span class="til">Til</span><span class="navn">Mormor</span>
+        <span class="hilsen">God jul, kjære mormor!</span><span class="kode"></span>
+        <span class="liten">Skann koden for å åpne gaven</span><span class="hilsen">fra Ola og Kari</span>
       </div>
       <div class="pakke">
-        <span class="kartong"></span>
-        <span class="innpakning"></span>
-        <span class="snor-v"></span>
-        <span class="snor-h"></span>
-        <span class="rosett"></span>
-        <span class="lapp kortflate"><span class="strimmel"></span><span class="navn">Mormor</span><span class="kode"></span></span>
+        <div class="ark ark-inni kortflate">
+          <span class="strimmel"></span><span class="til">Til</span><span class="navn">Mormor</span>
+          <span class="hilsen">God jul, kjære mormor!</span><span class="kode"></span>
+          <span class="liten">Skann koden for å åpne gaven</span><span class="hilsen">fra Ola og Kari</span>
+        </div>
+        <div class="kasse"><span class="kartong"></span><span class="innpakning"></span><span class="snor-v"></span></div>
+        <div class="lokk2"><span class="snor-v"></span><span class="rosett"></span></div>
       </div>
       <div class="telefon skanner">
         <div class="kamera">
           <span class="oy"></span>
           <span class="sikte"><span class="kode"></span><span class="linje"></span></span>
           <span class="banner"><b>pengegave.eu</b>Åpne gaven til Mormor</span>
+        </div>
+        <img class="vis-gave" src="img/gave.webp" alt="" width="476" height="1036" loading="lazy">
+        <img class="vis-apnet" src="img/apne.webp" alt="" width="476" height="1036" loading="lazy">
+      </div>
+      <div class="telefon giver">
+        <div class="laas">
+          <span class="oy"></span>
+          <span class="dato">fredag 24. desember</span>
+          <span class="klokke">18:42</span>
+          <span class="varsel"><span class="app"></span><span class="fra">Pengegave<i>nå</i></span><b>Mormor har åpnet gaven</b>Trykk for å sende 500 kr.</span>
         </div>
       </div>
     </div>
@@ -108,23 +117,17 @@
   <div class="slik-grid">
     <div class="festet" aria-hidden="true">
       <div class="telefon t2">
-        <img src="img/gave.webp" alt="" width="476" height="1036" loading="lazy">
-        <img class="t3" src="img/oversikt.webp" alt="" width="476" height="1036" loading="lazy">
-        <img class="t4" src="img/vipps.webp" alt="" width="476" height="1036" loading="lazy">
+        <img src="img/oversikt.webp" alt="" width="476" height="1036" loading="lazy">
+        <img class="t3" src="img/vipps.webp" alt="" width="476" height="1036" loading="lazy">
       </div>
     </div>
     <ol class="steg" start="2">
       <li class="t2">
-        <h3>Mottakeren pakker opp</h3>
-        <p>Kameraet leser koden, og gaven åpnes på telefonen med animasjon og lyd. Mottakeren trenger verken app eller konto.</p>
-        <div class="telefon inline"><img src="img/gave.webp" alt="En innpakket gave til Mormor med knappen Åpne gaven" width="476" height="1036" loading="lazy"></div>
-      </li>
-      <li class="t3">
-        <h3>Du får beskjed</h3>
-        <p>Når gaven åpnes, får du et varsel. Varselet sier ingenting om navn eller beløp, bare at noe venter på deg.</p>
+        <h3>Se hvem som har åpnet</h3>
+        <p>Trykk på varselet, så ser du gavene som er åpnet og venter på pengene. Varsler kan slås på i appen og i nettleseren.</p>
         <div class="telefon inline"><img src="img/oversikt.webp" alt="Oversikten: to gaver er åpnet og venter på at pengene sendes" width="476" height="1036" loading="lazy"></div>
       </li>
-      <li class="t4">
+      <li class="t3">
         <h3>Send pengene selv</h3>
         <p>Én knapp kopierer beløpet og åpner Vipps. Du velger mottakeren, limer inn og sender, og merker gaven som sendt.</p>
         <div class="telefon inline"><img src="img/vipps.webp" alt="Gaven er åpnet, med knappen Send 500 kr i Vipps" width="476" height="1036" loading="lazy"></div>
