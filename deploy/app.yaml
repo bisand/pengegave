@@ -125,8 +125,10 @@ metadata:
   name: pengegave
   annotations:
     cert-manager.io/cluster-issuer: letsencrypt
-    # About half the CPU of RSA per new connection, and Traefik's CPU is the first limit under load.
+    # Less than half the CPU of RSA per new connection, and Traefik's CPU is the first limit under load.
+    # P-384 because Chrome advises against P-256 (the default).
     cert-manager.io/private-key-algorithm: ECDSA
+    cert-manager.io/private-key-size: "384"
     traefik.ingress.kubernetes.io/router.middlewares: pengegave-redirect-https@kubernetescrd
 spec:
   tls:
