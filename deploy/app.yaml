@@ -125,6 +125,8 @@ metadata:
   name: pengegave
   annotations:
     cert-manager.io/cluster-issuer: letsencrypt
+    # About half the CPU of RSA per new connection, and Traefik's CPU is the first limit under load.
+    cert-manager.io/private-key-algorithm: ECDSA
     traefik.ingress.kubernetes.io/router.middlewares: pengegave-redirect-https@kubernetescrd
 spec:
   tls:
