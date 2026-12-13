@@ -80,9 +80,20 @@ keytool -genkeypair -v -keystore ~/pengegave-upload.jks -alias upload \
   -keyalg RSA -keysize 4096 -validity 10000
 ```
 
-Keep the keystore and its password outside the repo (`*.jks` must never be committed). Wire it
-into `native/gen/android/app/build.gradle.kts` through a `keystore.properties` that is not
-committed, as in Tauri's Android signing guide.
+The upload key is `~/pengegave-upload.jks` (alias `upload`, made 2026-12-11, SHA-256
+`AF:D6:D3:F5:B0:6C:2B:EF:CA:D8:F5:89:B9:15:6C:C7:E7:CB:F7:5F:74:73:89:45:34:93:7F:32:A2:68:9B:65`).
+Its password is in `native/gen/android/keystore.properties`, which `.gitignore` keeps out of the
+repo (`*.jks` must never be committed either):
+
+```text
+storeFile=/Users/<you>/pengegave-upload.jks
+keyAlias=upload
+password=<store and key password>
+```
+
+`app/build.gradle.kts` signs release builds with it when the file exists; without it they come
+out unsigned. Losing the upload key is recoverable (Play Console → App integrity → request an
+upload key reset), losing the app signing key is not, which is why Google holds that one.
 
 **App Links need both fingerprints.** After the first upload, Play Console → Test and release →
 App integrity → App signing shows the SHA-256 of the app signing key (what phones see) and of
@@ -123,9 +134,10 @@ The `.aab` lands in `gen/android/app/build/outputs/bundle/universalRelease/`.
 
 - [ ] Google Play developer account (organization account needs a D-U-N-S number; personal
       accounts must run a closed test with 12 testers for 14 days before production).
-- [ ] Firebase project, `google-services.json` committed, `fcm` secret on the server (see
+- [x] Firebase project, `google-services.json` committed, `fcm` secret on the server (see
       "Push on Android" in `native/README.md`); then a real push from an opened gift.
-- [ ] Upload key made, signing wired into Gradle, `ANDROID_CERT_SHA256` set in `deploy/app.yaml`.
+- [x] Upload key made, signing wired into Gradle.
+- [ ] `ANDROID_CERT_SHA256` set in `deploy/app.yaml` (after the first upload).
 - [ ] Real-device test: scan a gift with the in-app scanner, open a gift link from another app
       (App Link), tap «Send … i Vipps» with Vipps installed.
 - [ ] Screenshots: phone, at least 2 (1080×1920 or larger, 9:16); a 1024×500 feature graphic;
