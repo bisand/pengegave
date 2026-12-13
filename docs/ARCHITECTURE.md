@@ -48,7 +48,7 @@ Alt skrives i Rust. Det eneste unntaket er service workeren, siden nettleseren k
 
 ## Skalering
 
-Appen holder ingen tilstand. Alle replikaer kan svare på alle kall, og statusendringer går via `pg_notify` til SSE-strømmene på hver replika. Skaler med `replicas` i `deploy/app.yaml`; hver replika bruker høyst `DB_MAX_CONNECTIONS` (standard 10) pluss én lytteforbindelse. Mottakersiden er én HTML-side på ca. 2 kB pluss et CSS-ark og en lydfil som caches.
+Appen holder ingen tilstand. Alle replikaer kan svare på alle kall, og statusendringer går via `pg_notify` til SSE-strømmene på hver replika. Kubernetes kjører tre replikaer og skalerer selv opp til seks når det er travelt (`HorizontalPodAutoscaler` i `deploy/app.yaml`); hver replika bruker høyst `DB_MAX_CONNECTIONS` (standard 10) pluss én lytteforbindelse. Mottakersiden er én HTML-side på ca. 2 kB pluss et CSS-ark og en lydfil som caches.
 
 På iPhone kommer Web Push bare når PWA-en er lagt til på Hjem-skjermen (iOS 16.4 og nyere).
 
