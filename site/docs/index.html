@@ -163,7 +163,6 @@
         <tr><td>Mottakerside</td><td>Server-rendret HTML på <code>/g/{token}</code>, ett CSS-ark, ingen JavaScript</td></tr>
         <tr><td>Giver-app</td><td>PWA på <code>/app</code>: server-rendrede sider og Rust/WASM for varsler og tregt nett</td></tr>
         <tr><td>Varsler</td><td>Web Push med VAPID, og APNs for iOS-appen</td></tr>
-        <tr><td>Sanntid</td><td>Server-Sent Events, fordelt mellom replikaer med <code>LISTEN/NOTIFY</code></td></tr>
         <tr><td>iOS</td><td>Tauri 2-skall rundt samme sider, med QR-skanning og Universal Links</td></tr>
         <tr><td>Drift</td><td>Statisk musl-binær i et scratch-image på k3s, Flux</td></tr>
       </tbody>
@@ -179,7 +178,6 @@
       <li>Giveren får push: «Mormor åpnet gaven».</li>
       <li>Giveren sender 500 kr i Vipps.</li>
       <li>Giveren markerer gaven som sendt.</li>
-      <li>Mottakersiden får beskjed over SSE: «Pengene er sendt».</li>
     </ol>
     <p>Bare steg 6 skjer i Vipps, og det gjør giveren selv. Steg 3 er fysisk.</p>
 
@@ -207,7 +205,6 @@
         <tr><td><code>POST /api/join/{join_token}</code></td><td>Giver</td><td>Blir med i spleisen</td></tr>
         <tr><td><code>GET /api/g/{token}</code></td><td>Mottaker</td><td>Tema og status; beløp og givere først etter åpning</td></tr>
         <tr><td><code>POST /api/g/{token}/open</code></td><td>Mottaker</td><td>Åpner gaven; bare første kall varsler</td></tr>
-        <tr><td><code>GET /api/g/{token}/events</code></td><td>Mottaker</td><td>SSE-strøm med statusendringer</td></tr>
       </tbody>
     </table></div>
 

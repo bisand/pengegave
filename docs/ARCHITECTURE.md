@@ -24,7 +24,6 @@ sequenceDiagram
     S->>G: 5 Push: «Mormor åpnet gaven»
     G->>V: 6 Vippser 500 kr
     G->>S: 7 Markerer som sendt
-    S->>M: 8 SSE: «Gaven er sendt!»
 ```
 
 Bare steg 6 skjer i Vipps, og det gjør giveren selv. Steg 3 er fysisk: QR-koden ligger i pakken.
@@ -40,7 +39,6 @@ Alt skrives i Rust. Det eneste unntaket er service workeren, siden nettleseren k
 | Mottakerside | Server-rendret HTML på `/g/{token}`, ett CSS-ark, ingen JS; åpning med CSS-animasjon og en syntetisert lyd | Ferdig (`src/page.rs`) |
 | Giver-app | PWA på `/app`: server-rendrede sider og vanlige skjema; Rust/WASM (`client/`) for varsel-knappen og tilbakemelding på tregt nett og uten nett (skjema sendes med fetch, så siden blir stående hvis nettet faller ut; også på gavesiden) | Ferdig (`src/app.rs`) |
 | Varsler | Web Push med VAPID (`web-push` for kryptering, `reqwest`/rustls for sending) | Ferdig (`src/notify.rs`) |
-| Sanntid | Server-Sent Events, fordelt mellom replikaer med Postgres `LISTEN/NOTIFY` | Ferdig (`/api/g/{token}/events`) |
 | QR | crate `qrcode`, SVG | Ferdig |
 | Service worker | `static/sw.js`, ca. 50 linjer JS: viser varselet, åpner gaven ved trykk, viser en egen «Du er uten nett»-side når en side ikke kan lastes | Ferdig |
 | Native apper | iOS og Android rundt samme web-UI (Tauri 2), native push | iOS-skall i `native/` (QR-skanning, Universal Links, APNs-push); Android-skall (QR-skanning, App Links, FCM-push) |
@@ -48,7 +46,7 @@ Alt skrives i Rust. Det eneste unntaket er service workeren, siden nettleseren k
 
 ## Skalering
 
-Appen holder ingen tilstand. Alle replikaer kan svare på alle kall, og statusendringer går via `pg_notify` til SSE-strømmene på hver replika. Kubernetes kjører tre replikaer og skalerer selv opp til seks når det er travelt (`HorizontalPodAutoscaler` i `deploy/app.yaml`); hver replika bruker høyst `DB_MAX_CONNECTIONS` (standard 10) pluss én lytteforbindelse. Mottakersiden er én HTML-side på ca. 2 kB pluss et CSS-ark og en lydfil som caches.
+Appen holder ingen tilstand. Alle replikaer kan svare på alle kall. Kubernetes kjører tre replikaer og skalerer selv opp til seks når det er travelt (`HorizontalPodAutoscaler` i `deploy/app.yaml`); hver replika bruker høyst `DB_MAX_CONNECTIONS` (standard 10) tilkoblinger. Mottakersiden er én HTML-side på ca. 2 kB pluss et CSS-ark og en lydfil som caches.
 
 På iPhone kommer Web Push bare når PWA-en er lagt til på Hjem-skjermen (iOS 16.4 og nyere).
 
@@ -74,7 +72,6 @@ Giverens kall krever `Authorization: Bearer <device_id>.<secret>`. Mottakerens k
 | `POST /api/join/{join_token}` | Giver | Blir med i spleisen med navn og beløp |
 | `GET /api/g/{token}` | Mottaker | Tema, innpakning og status; beløp, givere og melding først etter åpning |
 | `POST /api/g/{token}/open` | Mottaker | Åpner gaven; første kall varsler alle givere, senere kall gjør ingenting |
-| `GET /api/g/{token}/events` | Mottaker | SSE-strøm med statusendringer |
 | `GET /g/{token}`, `POST /g/{token}/open` | Mottaker | Nettsiden QR-koden åpner |
 
 ## Giver-appen

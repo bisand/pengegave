@@ -1,6 +1,5 @@
-# The app is stateless: any replica serves any request, and status changes reach
-# every replica's SSE streams through Postgres LISTEN/NOTIFY. The
-# HorizontalPodAutoscaler below sets the number of replicas, so none is given here.
+# The app is stateless: any replica serves any request. The HorizontalPodAutoscaler
+# below sets the number of replicas, so none is given here.
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -91,7 +90,7 @@ spec:
 ---
 # Three replicas, normally one per Helsinki box; up to six when busy (Christmas Eve). An absolute
 # CPU value, not a share of the request: the request stays low so Postgres wins a busy box.
-# Six (eight during a rollout) times 11 connections stays under Postgres' max_connections 100.
+# Six (eight during a rollout) times 10 connections stays under Postgres' max_connections 100.
 apiVersion: autoscaling/v2
 kind: HorizontalPodAutoscaler
 metadata:
