@@ -16,8 +16,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use axum::Router;
 use governor::middleware::NoOpMiddleware;
-use sqlx::{PgPool, postgres::PgListener};
-use tokio::sync::broadcast;
+use sqlx::PgPool;
 use tower_governor::{
     GovernorLayer, governor::GovernorConfigBuilder, key_extractor::SmartIpKeyExtractor,
 };
@@ -25,24 +24,10 @@ use tower_governor::{
 use mail::{DynMailer, LogMailer};
 use notify::DynNotifier;
 
-/// Postgres channel that carries `"{token} {status}"` between replicas.
-const CHANNEL: &str = "gift_status";
-
-/// A status change on a gift, broadcast to open recipient pages (SSE).
-#[derive(Debug, Clone)]
-pub struct StatusEvent {
-    pub token: String,
-    pub status: String,
-}
-
 #[derive(Clone)]
 pub struct AppState {
     pub db: PgPool,
     pub notifier: DynNotifier,
-    /// Fed by [`listen`], so every replica sees every change.
-    pub events: broadcast::Sender<StatusEvent>,
-    /// Set to true at shutdown: ends the open SSE streams so the process can exit.
-    pub shutdown: tokio::sync::watch::Sender<bool>,
     /// Public base URL put into QR codes, e.g. "https://pengegave.eu".
     pub base_url: String,
     pub mailer: DynMailer,
@@ -54,51 +39,18 @@ pub struct AppState {
     /// SHA-256 fingerprints of the Android app's signing certificates, comma-separated
     /// ("AB:CD:..."), for App Links. None = no assetlinks.json.
     pub android_cert_sha256: Option<String>,
-    /// Open event streams per client IP on this replica, for [`api`]'s cap.
-    pub streams:
-        std::sync::Arc<std::sync::Mutex<std::collections::HashMap<std::net::IpAddr, usize>>>,
 }
 
 impl AppState {
     pub fn new(db: PgPool, notifier: DynNotifier, base_url: impl Into<String>) -> Self {
-        let (events, _) = broadcast::channel(1024);
         Self {
             db,
             notifier,
-            events,
-            shutdown: tokio::sync::watch::Sender::new(false),
             base_url: base_url.into(),
             mailer: std::sync::Arc::new(LogMailer),
             email_key: std::sync::Arc::from(&b"dev-only-email-key"[..]),
             apple_app_id: None,
             android_cert_sha256: None,
-            streams: Default::default(),
-        }
-    }
-
-    /// Tells every replica's SSE streams about a status change.
-    pub async fn publish(&self, token: &str, status: &str) -> Result<(), sqlx::Error> {
-        sqlx::query("SELECT pg_notify($1, $2)")
-            .bind(CHANNEL)
-            .bind(format!("{token} {status}"))
-            .execute(&self.db)
-            .await?;
-        Ok(())
-    }
-}
-
-/// Forwards Postgres notifications into `state.events`. Runs for the life of the process;
-/// `PgListener` reconnects on its own after a dropped connection.
-pub async fn listen(state: AppState) -> Result<(), sqlx::Error> {
-    let mut listener = PgListener::connect_with(&state.db).await?;
-    listener.listen(CHANNEL).await?;
-    loop {
-        let n = listener.recv().await?;
-        if let Some((token, status)) = n.payload().split_once(' ') {
-            let _ = state.events.send(StatusEvent {
-                token: token.into(),
-                status: status.into(),
-            });
         }
     }
 }

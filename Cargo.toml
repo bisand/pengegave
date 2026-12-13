@@ -12,7 +12,6 @@ repository = "https://github.com/bisand/pengegave"
 [dependencies]
 axum = "0.8"
 tokio = { version = "1", features = ["macros", "rt-multi-thread", "sync", "signal"] }
-tokio-stream = { version = "0.1", features = ["sync"] }
 futures-util = "0.3"
 sqlx = { version = "0.8", default-features = false, features = ["runtime-tokio", "postgres", "macros", "migrate"] }
 serde = { version = "1", features = ["derive"] }

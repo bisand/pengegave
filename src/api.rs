@@ -5,25 +5,17 @@
 //! join token: other givers join with it until the deadline or until the gift is
 //! opened. Each giver sees only their own amount; after opening everyone sees the total.
 
-use std::{convert::Infallible, net::IpAddr};
-
 use axum::{
     Json, Router,
     extract::{FromRequestParts, Path, State},
     http::{HeaderMap, StatusCode, header, request::Parts},
-    response::{
-        IntoResponse,
-        sse::{Event, KeepAlive, Sse},
-    },
+    response::IntoResponse,
     routing::{get, post, put},
 };
-use futures_util::{Stream, StreamExt, stream};
 use serde::{Deserialize, Serialize};
-use tokio_stream::wrappers::BroadcastStream;
-use tower_governor::key_extractor::{KeyExtractor, SmartIpKeyExtractor};
 
 use crate::{
-    AppState, StatusEvent,
+    AppState,
     error::{ApiError, ApiResult},
     notify::PushTarget,
     now, token,
@@ -52,7 +44,6 @@ pub fn router(limit: &crate::Limit, login: &crate::Limit) -> Router<AppState> {
                 .route("/api/join/{join_token}", get(join_preview).post(join))
                 .route("/api/g/{token}", get(public_gift))
                 .route("/api/g/{token}/open", post(open_gift))
-                .route("/api/g/{token}/events", get(gift_events))
                 .route_layer(limit.clone()),
         )
         .merge(
@@ -575,19 +566,15 @@ pub async fn send_share(s: &AppState, dev: &Device, id: &str) -> ApiResult<GiftV
             _ => Err(ApiError::Conflict("the spleis is not opened yet")),
         };
     }
-    let all_sent: Option<String> = sqlx::query_scalar(
+    sqlx::query(
         "UPDATE gift SET status = 'sent', sent_at = $1 \
          WHERE id = $2 AND status IN ('created', 'opened') \
-         AND NOT EXISTS (SELECT 1 FROM contribution WHERE gift_id = $2 AND sent_at IS NULL) \
-         RETURNING token",
+         AND NOT EXISTS (SELECT 1 FROM contribution WHERE gift_id = $2 AND sent_at IS NULL)",
     )
     .bind(t)
     .bind(id)
-    .fetch_optional(&s.db)
+    .execute(&s.db)
     .await?;
-    if let Some(tok) = all_sent {
-        s.publish(&tok, "sent").await?;
-    }
     view(s, dev, id).await
 }
 
@@ -989,7 +976,6 @@ pub async fn open(s: &AppState, tok: &str, recipient: Option<&str>) -> ApiResult
                 s.notifier.gift_opened(&PushTarget::Fcm(token), &g.id);
             }
         }
-        s.publish(tok, "opened").await?;
     }
     find_public(s, tok).await
 }
@@ -1019,101 +1005,4 @@ async fn open_gift(
         return Err(ApiError::Conflict("already opened by someone else"));
     }
     Ok(Json(g))
-}
-
-/// Open event streams one client IP may hold on a replica. Generous, because carrier NAT
-/// puts many phones behind one address; it only stops one client from holding thousands.
-const STREAMS_PER_IP: usize = 100;
-
-/// One open event stream, counted against its IP until the stream is dropped.
-struct StreamSlot {
-    streams: std::sync::Arc<std::sync::Mutex<std::collections::HashMap<IpAddr, usize>>>,
-    ip: IpAddr,
-}
-
-impl StreamSlot {
-    fn take(s: &AppState, ip: IpAddr) -> ApiResult<Self> {
-        let mut open = s.streams.lock().expect("stream counts");
-        let n = open.entry(ip).or_default();
-        if *n >= STREAMS_PER_IP {
-            return Err(ApiError::TooMany("too many open event streams"));
-        }
-        *n += 1;
-        Ok(Self {
-            streams: s.streams.clone(),
-            ip,
-        })
-    }
-}
-
-impl Drop for StreamSlot {
-    fn drop(&mut self) {
-        let mut open = self.streams.lock().expect("stream counts");
-        if let Some(n) = open.get_mut(&self.ip) {
-            *n -= 1;
-            if *n == 0 {
-                open.remove(&self.ip);
-            }
-        }
-    }
-}
-
-/// SSE: the current status first, then every change for this gift.
-async fn gift_events(
-    State(s): State<AppState>,
-    Path(tok): Path<String>,
-    req: axum::extract::Request,
-) -> ApiResult<Sse<impl Stream<Item = Result<Event, Infallible>>>> {
-    // The same client address the rate limit uses; behind Traefik, the real client's.
-    let ip = SmartIpKeyExtractor
-        .extract(&req)
-        .unwrap_or(IpAddr::V4(std::net::Ipv4Addr::UNSPECIFIED));
-    let rx = s.events.subscribe();
-    let current = find_public(&s, &tok).await?.status;
-    let slot = StreamSlot::take(&s, ip)?;
-    let first = stream::once(async move { Ok(Event::default().event("status").data(current)) });
-    let changes = BroadcastStream::new(rx).filter_map(move |ev| {
-        let _held = &slot; // the slot lives as long as the stream
-        let tok = tok.clone();
-        async move {
-            match ev {
-                Ok(StatusEvent { token, status }) if token == tok => {
-                    Some(Ok(Event::default().event("status").data(status)))
-                }
-                _ => None,
-            }
-        }
-    });
-    let mut down = s.shutdown.subscribe();
-    let stop = async move {
-        let _ = down.wait_for(|d| *d).await;
-    };
-    Ok(Sse::new(first.chain(changes.take_until(Box::pin(stop)))).keep_alive(KeepAlive::default()))
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[tokio::test]
-    async fn event_streams_are_capped_per_ip() {
-        let db = sqlx::PgPool::connect_lazy("postgres://unused").expect("lazy pool");
-        let s = AppState::new(db, std::sync::Arc::new(crate::notify::LogNotifier), "");
-        let (a, b): (IpAddr, IpAddr) = ([10, 0, 0, 1].into(), [10, 0, 0, 2].into());
-        let mut held: Vec<_> = (0..STREAMS_PER_IP)
-            .map(|_| StreamSlot::take(&s, a).expect("under the cap"))
-            .collect();
-        assert!(StreamSlot::take(&s, a).is_err());
-        assert!(
-            StreamSlot::take(&s, b).is_ok(),
-            "other clients are not affected"
-        );
-        held.pop();
-        assert!(
-            StreamSlot::take(&s, a).is_ok(),
-            "a closed stream frees its slot"
-        );
-        drop(held);
-        assert!(s.streams.lock().unwrap().is_empty());
-    }
 }

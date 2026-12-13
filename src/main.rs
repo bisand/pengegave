@@ -1,7 +1,7 @@
 use std::sync::Arc;
 
 use pengegave::{
-    AppState, app, auto_archive, listen,
+    AppState, app, auto_archive,
     mail::Postbud,
     migrate,
     notify::{ApnsNotifier, DynNotifier, FcmNotifier, Push, WebPushNotifier},
@@ -111,16 +111,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             }
         }
     });
-    let listener_state = state.clone();
-    tokio::spawn(async move {
-        if let Err(e) = listen(listener_state).await {
-            // Without it SSE goes quiet on this replica; let the orchestrator restart us.
-            tracing::error!(error = %e, "LISTEN failed");
-            std::process::exit(1);
-        }
-    });
 
-    let shutdown = state.shutdown.clone();
     let listener = tokio::net::TcpListener::bind(&addr).await?;
     tracing::info!("listening on {addr}");
     axum::serve(
@@ -134,7 +125,6 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             _ = tokio::signal::ctrl_c() => {}
             _ = term.recv() => {}
         }
-        let _ = shutdown.send(true);
     })
     .await?;
     Ok(())

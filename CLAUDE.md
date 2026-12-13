@@ -10,7 +10,7 @@ Read `docs/ARCHITECTURE.md` before changing anything, and `docs/DESIGN.md` befor
 - Push payloads carry only `gift_id`, nothing personal.
 - Gift status only moves forward, via conditional `UPDATE ... WHERE status = $n`.
 - In a spleis no giver ever sees another giver's amount; the total only after opening.
-- The app is stateless; cross-replica events go through Postgres `LISTEN/NOTIFY`.
+- The app is stateless: any replica serves any request, and shared state lives in Postgres.
 - No analytics, no third-party scripts.
 
 ## Commands

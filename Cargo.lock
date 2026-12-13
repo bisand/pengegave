@@ -2121,7 +2121,6 @@ dependencies = [
  "svg2pdf",
  "thiserror 2.0.21",
  "tokio",
- "tokio-stream",
  "tower",
  "tower_governor",
  "tracing",
@@ -3568,7 +3567,6 @@ dependencies = [
  "futures-core",
  "pin-project-lite",
  "tokio",
- "tokio-util",
 ]
 
 [[package]]
