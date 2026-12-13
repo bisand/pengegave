@@ -21,14 +21,9 @@ spec:
           whenUnsatisfiable: ScheduleAnyway
           labelSelector:
             matchLabels: { app: pengegave }
-      affinity:
-        # Beside the database (rule 12), but still schedulable if hel1 is full.
-        nodeAffinity:
-          preferredDuringSchedulingIgnoredDuringExecution:
-            - weight: 100
-              preference:
-                matchExpressions:
-                  - { key: glugg.no/site, operator: In, values: [hel1] }
+      # Beside the database, which only runs in hel1: from fsn1 every query takes ~35 ms longer.
+      # Stricter than the platform's rule 12 (prefer hel1); without hel1 the app has no database anyway.
+      nodeSelector: { glugg.no/site: hel1 }
       containers:
         - name: pengegave
           image: pengegave
