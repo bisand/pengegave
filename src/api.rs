@@ -29,7 +29,7 @@ const MAX_NOK: i64 = 100_000;
 pub fn router(
     limit: &crate::Limit,
     login: &crate::Limit,
-    gifts: &crate::Limit,
+    crowd: &crate::Limit,
 ) -> Router<AppState> {
     Router::new()
         .route("/healthz", get(|| async { "ok" }))
@@ -43,7 +43,6 @@ pub fn router(
                 // Anything that creates rows or sends mail.
                 .route("/api/devices", post(create_device))
                 .route("/api/devices/me/push", put(set_push))
-                .route("/api/login/verify", post(login_verify))
                 .route("/api/gifts", post(create_gift).get(list_gifts))
                 .route("/api/join/{join_token}", get(join_preview).post(join))
                 .route_layer(limit.clone()),
@@ -52,7 +51,8 @@ pub fn router(
             Router::new()
                 .route("/api/g/{token}", get(public_gift))
                 .route("/api/g/{token}/open", post(open_gift))
-                .route_layer(gifts.clone()),
+                .route("/api/login/verify", post(login_verify))
+                .route_layer(crowd.clone()),
         )
         .merge(
             Router::new()
