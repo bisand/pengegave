@@ -367,21 +367,27 @@ pub(crate) fn kroner(n: i64) -> String {
 // ---------- assets ----------
 
 /// Fraunces 72pt Soft (OFL, static/fonts/OFL.txt): the card's typeface, on the page too.
-async fn font(Path(file): Path<String>) -> Response {
-    let bytes = match file.as_str() {
-        "Fraunces72ptSoft-Regular.otf" => crate::design::FONT_REGULAR,
-        "Fraunces72ptSoft-Italic.otf" => crate::design::FONT_ITALIC,
-        "Fraunces72ptSoft-SemiBold.otf" => crate::design::FONT_SEMIBOLD,
-        _ => return StatusCode::NOT_FOUND.into_response(),
+async fn font(Path(file): Path<String>, req: HeaderMap) -> Response {
+    const FONTS: [(&str, &[u8]); 3] = [
+        ("Fraunces72ptSoft-Regular.otf", crate::design::FONT_REGULAR),
+        ("Fraunces72ptSoft-Italic.otf", crate::design::FONT_ITALIC),
+        (
+            "Fraunces72ptSoft-SemiBold.otf",
+            crate::design::FONT_SEMIBOLD,
+        ),
+    ];
+    static GZ: LazyLock<[Vec<u8>; 3]> = LazyLock::new(|| FONTS.map(|(_, raw)| gzip(raw)));
+    let Some(i) = FONTS.iter().position(|(name, _)| *name == file) else {
+        return StatusCode::NOT_FOUND.into_response();
     };
-    (
+    let res = (
         [
             (header::CONTENT_TYPE, "font/otf"),
             (header::CACHE_CONTROL, "public, max-age=31536000, immutable"),
         ],
-        bytes,
-    )
-        .into_response()
+        FONTS[i].1,
+    );
+    or_gzip(&req, res.into_response(), &GZ[i])
 }
 
 async fn motif(Path(file): Path<String>) -> Response {
