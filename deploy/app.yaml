@@ -24,6 +24,15 @@ spec:
       # Beside the database, which only runs in hel1: from fsn1 every query takes ~35 ms longer.
       # Stricter than the platform's rule 12 (prefer hel1); without hel1 the app has no database anyway.
       nodeSelector: { glugg.no/site: hel1 }
+      # hel1-3 holds the public address, and there Traefik takes the CPU from the app: with a copy beside it
+      # 60 gift openings a second gave waits of 1-2 s, without one 80 a second were fine (load test 2026-12-14).
+      # If the address is moved for good, change the name here. Nothing fails if it is wrong, only slower at peak.
+      affinity:
+        nodeAffinity:
+          requiredDuringSchedulingIgnoredDuringExecution:
+            nodeSelectorTerms:
+              - matchExpressions:
+                  - { key: kubernetes.io/hostname, operator: NotIn, values: [hel1-3] }
       containers:
         - name: pengegave
           image: pengegave
@@ -83,7 +92,7 @@ spec:
             optional: true
             items: [{ key: service-account.json, path: service-account.json }]
 ---
-# Three replicas, normally one per Helsinki box; up to six when busy (Christmas Eve). An absolute
+# Three replicas on hel1-1 and hel1-2; up to six when busy (Christmas Eve). An absolute
 # CPU value, not a share of the request: the request stays low so Postgres wins a busy box.
 # Six (eight during a rollout) times 10 connections stays under Postgres' max_connections 100.
 apiVersion: autoscaling/v2
