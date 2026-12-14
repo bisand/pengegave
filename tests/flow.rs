@@ -945,27 +945,33 @@ async fn login_code_locks_after_five_tries(db: PgPool) {
     assert_eq!(body["error"], "code expired");
 }
 
+/// Asks for two unknown addresses in turn until one is refused; returns how many got through.
+/// Give `max` as twice the limit: two separate budgets would not run out by then.
+async fn until_refused(app: &Router, paths: [&str; 2], max: usize) -> usize {
+    for i in 0..max {
+        let req = Request::get(paths[i % 2]).body(Body::empty()).unwrap();
+        match send(app, req).await.0 {
+            StatusCode::NOT_FOUND => {}
+            StatusCode::TOO_MANY_REQUESTS => return i,
+            s => panic!("{}: {s}", paths[i % 2]),
+        }
+    }
+    panic!("never refused in {max} requests");
+}
+
 #[sqlx::test]
 async fn token_routes_are_rate_limited_per_ip(db: PgPool) {
     let state = AppState::new(db, Arc::new(Recorder::default()), "https://pengegave.eu");
     let guesser = app_from(state, [203, 0, 113, 7]);
-    let mut statuses = Vec::new();
-    for _ in 0..61 {
-        let (s, _) = call(&guesser, "GET", "/api/g/gjett", None, None).await;
-        statuses.push(s);
-    }
-    assert!(statuses[..60].iter().all(|s| *s == StatusCode::NOT_FOUND));
-    assert_eq!(statuses[60], StatusCode::TOO_MANY_REQUESTS);
-    // Same address on the HTML route shares the budget.
-    let (s, _) = send(
-        &guesser,
-        Request::get("/g/gjett").body(Body::empty()).unwrap(),
-    )
-    .await;
-    assert_eq!(s, StatusCode::TOO_MANY_REQUESTS);
+    // The API and the HTML route share the budget.
+    let paths = ["/api/join/gjett", "/app/join/gjett"];
+    assert!(until_refused(&guesser, paths, 120).await >= 60);
+    // Gifts have a budget of their own, so they still open from this address.
+    let (s, _) = call(&guesser, "GET", "/api/g/gjett", None, None).await;
+    assert_eq!(s, StatusCode::NOT_FOUND);
 
     // Another client (as Traefik reports it) still gets through.
-    let req = Request::get("/api/g/gjett")
+    let req = Request::get("/api/join/gjett")
         .header("x-forwarded-for", "198.51.100.1")
         .body(Body::empty())
         .unwrap();
@@ -973,6 +979,14 @@ async fn token_routes_are_rate_limited_per_ip(db: PgPool) {
     // Routes outside the limit stay open for the guesser.
     let req = Request::get("/healthz").body(Body::empty()).unwrap();
     assert_eq!(send(&guesser, req).await.0, StatusCode::OK);
+}
+
+#[sqlx::test]
+async fn many_phones_behind_one_address_can_open_gifts(db: PgPool) {
+    let state = AppState::new(db, Arc::new(Recorder::default()), "https://pengegave.eu");
+    let network = app_from(state, [203, 0, 113, 7]);
+    let paths = ["/g/gjett", "/api/g/gjett"];
+    assert!(until_refused(&network, paths, 1200).await >= 600);
 }
 
 #[sqlx::test]

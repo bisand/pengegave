@@ -55,7 +55,7 @@ impl AppState {
     }
 }
 
-/// Per-IP limit on the routes anyone can hit by guessing a token.
+/// Per-IP limit on the routes that guess a token, create rows or send mail.
 pub type Limit = GovernorLayer<SmartIpKeyExtractor, NoOpMiddleware, axum::body::Body>;
 
 /// Burst of 60, then one request a second per client IP. Generous because
@@ -64,6 +64,13 @@ pub type Limit = GovernorLayer<SmartIpKeyExtractor, NoOpMiddleware, axum::body::
 /// or Redis only if abuse shows up.
 fn limit() -> Limit {
     governor(std::time::Duration::from_secs(1), 60)
+}
+
+/// Opening a gift is three requests, and on Christmas Eve a mobile network can put a whole town
+/// behind one address: 600, then 20 a second. Not about guessing (tokens are 128 random bits);
+/// it only keeps one address from taking all the capacity.
+fn gift_limit() -> Limit {
+    governor(std::time::Duration::from_millis(50), 600)
 }
 
 /// Asking for a login code mails someone: ten, then one every six seconds per IP.
@@ -91,9 +98,9 @@ fn governor(period: std::time::Duration, burst: u32) -> Limit {
 }
 
 pub fn app(state: AppState) -> Router {
-    let (limit, login) = (limit(), login_limit());
-    api::router(&limit, &login)
-        .merge(page::router(&limit))
+    let (limit, login, gifts) = (limit(), login_limit(), gift_limit());
+    api::router(&limit, &login, &gifts)
+        .merge(page::router(&gifts))
         .merge(app::router(&limit, &login))
         .with_state(state)
         .layer(axum::middleware::from_fn(finish_writes))
