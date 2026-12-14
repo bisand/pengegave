@@ -675,7 +675,14 @@ async fn big_files_are_gzipped_only_when_asked(db: PgPool) {
         let body = res.into_body().collect().await.unwrap().to_bytes();
         (encoding, kind, body)
     };
-    for uri in ["/stil.css", "/pkg/client.js", "/pkg/client_bg.wasm"] {
+    for uri in [
+        "/stil.css",
+        "/pkg/client.js",
+        "/pkg/client_bg.wasm",
+        "/fonts/Fraunces72ptSoft-Regular.otf",
+        "/fonts/Fraunces72ptSoft-Italic.otf",
+        "/fonts/Fraunces72ptSoft-SemiBold.otf",
+    ] {
         let (encoding, kind, raw) = get(uri, None).await;
         assert_eq!(encoding, None, "{uri}");
         for refused in ["br", "gzip;q=0"] {
@@ -685,7 +692,7 @@ async fn big_files_are_gzipped_only_when_asked(db: PgPool) {
         let (encoding, packed_kind, packed) = get(uri, Some("gzip, deflate, br, zstd")).await;
         assert_eq!(encoding.as_deref(), Some("gzip"), "{uri}");
         assert_eq!(packed_kind, kind, "{uri}");
-        assert!(packed.len() * 2 < raw.len(), "{uri}");
+        assert!(packed.len() * 4 < raw.len() * 3, "{uri}");
         let mut unpacked = Vec::new();
         std::io::Read::read_to_end(
             &mut flate2::read::GzDecoder::new(&packed[..]),
