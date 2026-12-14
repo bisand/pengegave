@@ -990,6 +990,31 @@ async fn many_phones_behind_one_address_can_open_gifts(db: PgPool) {
 }
 
 #[sqlx::test]
+async fn many_phones_behind_one_address_can_log_in(db: PgPool) {
+    let mail = Arc::new(Mailbox::default());
+    let mut state = AppState::new(db, Arc::new(Recorder::default()), "https://pengegave.eu");
+    state.mailer = mail.clone();
+    let network = app_from(state, [203, 0, 113, 7]);
+    let mut asked = 0;
+    let refused = loop {
+        let body = format!("email=ola{asked}@example.no");
+        match form(&network, "/app/logg-inn", None, &body).await.0 {
+            StatusCode::OK if asked < 120 => asked += 1,
+            s => break s,
+        }
+    };
+    assert_eq!(refused, StatusCode::TOO_MANY_REQUESTS);
+    assert!(asked >= 60, "{asked}");
+    assert_eq!(mail.0.lock().unwrap().len(), asked);
+    // They all get to type their code: form, code page and check are outside that limit.
+    for _ in 0..40 {
+        for path in ["/app/logg-inn", "/app/logg-inn/kode"] {
+            assert_eq!(page(&network, path, None).await.0, StatusCode::OK);
+        }
+    }
+}
+
+#[sqlx::test]
 async fn gift_card_print_design_and_mail(db: PgPool) {
     let mail = Arc::new(Mailbox::default());
     let mut state = AppState::new(db, Arc::new(Recorder::default()), "https://pengegave.eu");

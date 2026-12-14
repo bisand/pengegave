@@ -66,16 +66,18 @@ fn limit() -> Limit {
     governor(std::time::Duration::from_secs(1), 60)
 }
 
-/// Opening a gift is three requests, and on Christmas Eve a mobile network can put a whole town
-/// behind one address: 600, then 20 a second. Not about guessing (tokens are 128 random bits);
-/// it only keeps one address from taking all the capacity.
-fn gift_limit() -> Limit {
+/// Opening gifts and typing login codes. On Christmas Eve a mobile network can put a whole town
+/// behind one address: 600, then 20 a second. Not about guessing (tokens are 128 random bits, a
+/// code dies after five tries); it only keeps one address from taking all the capacity.
+fn crowd_limit() -> Limit {
     governor(std::time::Duration::from_millis(50), 600)
 }
 
-/// Asking for a login code mails someone: ten, then one every six seconds per IP.
+/// Asking for a login code mails someone: 60 at once for a crowd behind one address, then one
+/// every six seconds. Keep the pace slow: the mail relay sends one mail a second to each provider
+/// (postbud, shared with other systems), and six replicas already add up to that.
 fn login_limit() -> Limit {
-    governor(std::time::Duration::from_secs(6), 10)
+    governor(std::time::Duration::from_secs(6), 60)
 }
 
 fn governor(period: std::time::Duration, burst: u32) -> Limit {
@@ -98,10 +100,10 @@ fn governor(period: std::time::Duration, burst: u32) -> Limit {
 }
 
 pub fn app(state: AppState) -> Router {
-    let (limit, login, gifts) = (limit(), login_limit(), gift_limit());
-    api::router(&limit, &login, &gifts)
-        .merge(page::router(&gifts))
-        .merge(app::router(&limit, &login))
+    let (limit, login, crowd) = (limit(), login_limit(), crowd_limit());
+    api::router(&limit, &login, &crowd)
+        .merge(page::router(&crowd))
+        .merge(app::router(&limit, &login, &crowd))
         .with_state(state)
         .layer(axum::middleware::from_fn(finish_writes))
         .layer(axum::middleware::from_fn(error_pages))

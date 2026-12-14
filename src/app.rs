@@ -62,7 +62,11 @@ fn look() -> &'static str {
     LOOK.try_with(|l| *l).unwrap_or("auto")
 }
 
-pub fn router(limit: &crate::Limit, login: &crate::Limit) -> Router<AppState> {
+pub fn router(
+    limit: &crate::Limit,
+    login: &crate::Limit,
+    crowd: &crate::Limit,
+) -> Router<AppState> {
     Router::new()
         .route("/app", get(home))
         .route("/app/gave/{id}", get(gift))
@@ -139,10 +143,14 @@ pub fn router(limit: &crate::Limit, login: &crate::Limit) -> Router<AppState> {
                 .route("/app/ny", get(new_form).post(create))
                 .route("/app/gave/{id}/kort.pdf", get(card_pdf))
                 .route("/app/gave/{id}/kort/send", axum::routing::post(card_mail))
-                .route("/app/logg-inn", get(login_form))
-                .route("/app/logg-inn/kode", get(login_code_form).post(login_code))
                 .route("/app/join/{jt}", get(join_form).post(join))
                 .route_layer(limit.clone()),
+        )
+        .merge(
+            Router::new()
+                .route("/app/logg-inn", get(login_form))
+                .route("/app/logg-inn/kode", get(login_code_form).post(login_code))
+                .route_layer(crowd.clone()),
         )
         .merge(
             Router::new()
