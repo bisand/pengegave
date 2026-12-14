@@ -7,7 +7,7 @@ use std::{f32::consts::TAU, fmt::Write, sync::LazyLock};
 use axum::{
     Router,
     extract::{Path, State},
-    http::{HeaderMap, StatusCode, header},
+    http::{HeaderMap, HeaderValue, StatusCode, header},
     response::{Html, IntoResponse, Redirect, Response},
     routing::{get, post},
 };
@@ -445,14 +445,42 @@ static CSS_HASH: LazyLock<u64> = LazyLock::new(|| {
     h.finish()
 });
 
-async fn css() -> impl IntoResponse {
-    (
+async fn css(req: HeaderMap) -> Response {
+    static GZ: LazyLock<Vec<u8>> = LazyLock::new(|| gzip(CSS.as_bytes()));
+    let res = (
         [
             (header::CONTENT_TYPE, "text/css; charset=utf-8"),
             (header::CACHE_CONTROL, "public, max-age=86400"),
         ],
         CSS.as_str(),
-    )
+    );
+    or_gzip(&req, res.into_response(), &GZ)
+}
+
+pub(crate) fn gzip(raw: &[u8]) -> Vec<u8> {
+    let mut out = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::best());
+    std::io::Write::write_all(&mut out, raw)
+        .and_then(|()| out.finish())
+        .expect("writing to memory")
+}
+
+/// `res`, with `gz` as its body when the client takes gzip. Each file is packed once per
+/// process, so a request costs no CPU. Only for files that are the same for everyone:
+/// the size of a compressed page could leak what it says.
+pub(crate) fn or_gzip(req: &HeaderMap, mut res: Response, gz: &'static [u8]) -> Response {
+    let takes_gzip = req
+        .get_all(header::ACCEPT_ENCODING)
+        .iter()
+        .filter_map(|v| v.to_str().ok())
+        .flat_map(|v| v.split(','))
+        .any(|e| e.trim() == "gzip");
+    let h = res.headers_mut();
+    h.insert(header::VARY, HeaderValue::from_static("accept-encoding"));
+    if takes_gzip {
+        h.insert(header::CONTENT_ENCODING, HeaderValue::from_static("gzip"));
+        *res.body_mut() = gz.into();
+    }
+    res
 }
 
 /// A rising four-note chime, synthesized once: no audio file to license or ship.
