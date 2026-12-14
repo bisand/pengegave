@@ -626,7 +626,8 @@ body.app{background:var(--papp);color:var(--blekk);
 .app h1,.app h2,.sum,.merke{font-family:"Fraunces 72pt Soft",Georgia,serif}
 .app h1{font-size:2.1rem;font-weight:600;line-height:1.1;margin:.25em 0 .5em}
 .app h2{font-size:1.4rem;font-weight:600;margin:1.6em 0 .4em}
-.app a{color:inherit}
+/* not the envelope, which is ink on cream in every theme; :where keeps the weight at one class */
+.app a:where(:not(.konv)){color:inherit}
 .dempet,.hint{color:var(--dempet)}
 body:not(.app) .hint{color:inherit}
 
