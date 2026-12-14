@@ -26,7 +26,11 @@ const MAX_LABEL: usize = 60;
 const MAX_MESSAGE: usize = 500;
 const MAX_NOK: i64 = 100_000;
 
-pub fn router(limit: &crate::Limit, login: &crate::Limit) -> Router<AppState> {
+pub fn router(
+    limit: &crate::Limit,
+    login: &crate::Limit,
+    gifts: &crate::Limit,
+) -> Router<AppState> {
     Router::new()
         .route("/healthz", get(|| async { "ok" }))
         .route("/api/push/key", get(push_key))
@@ -42,9 +46,13 @@ pub fn router(limit: &crate::Limit, login: &crate::Limit) -> Router<AppState> {
                 .route("/api/login/verify", post(login_verify))
                 .route("/api/gifts", post(create_gift).get(list_gifts))
                 .route("/api/join/{join_token}", get(join_preview).post(join))
+                .route_layer(limit.clone()),
+        )
+        .merge(
+            Router::new()
                 .route("/api/g/{token}", get(public_gift))
                 .route("/api/g/{token}/open", post(open_gift))
-                .route_layer(limit.clone()),
+                .route_layer(gifts.clone()),
         )
         .merge(
             Router::new()
