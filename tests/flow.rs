@@ -1730,3 +1730,137 @@ async fn failed_pages_are_pages(db: PgPool) {
     .await;
     assert!(st.is_client_error() && body.starts_with('{'), "{st} {body}");
 }
+
+/// Starts a POST and hangs up at once, as a phone that loses its connection.
+fn post_and_hang_up(app: &Router, uri: &str, bearer: &str) {
+    let req = Request::post(uri)
+        .header(header::AUTHORIZATION, format!("Bearer {bearer}"))
+        .body(Body::empty())
+        .unwrap();
+    let answered = futures_util::FutureExt::now_or_never(app.clone().oneshot(req));
+    assert!(answered.is_none(), "{uri} answered before the hang-up");
+}
+
+async fn soon(what: &str, done: impl AsyncFn() -> bool) {
+    for _ in 0..100 {
+        if done().await {
+            return;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+    }
+    panic!("never happened: {what}");
+}
+
+/// An unopened spleis by `givers`, the first as organizer: (gift id, token).
+async fn spleis_of(app: &Router, givers: &[String]) -> (String, String) {
+    let (st, gift) = call(
+        app,
+        "POST",
+        "/api/gifts",
+        Some(&givers[0]),
+        Some(json!({
+            "recipient_label": "Kari", "from_label": "Ola", "amount_nok": 200, "theme": "bursdag",
+            "spleis": {"deadline": 4_102_444_800i64}
+        })),
+    )
+    .await;
+    assert_eq!(st, StatusCode::CREATED, "{gift}");
+    let jt = gift["join_url"].as_str().unwrap().rsplit('/').next();
+    for g in &givers[1..] {
+        let (st, _) = call(
+            app,
+            "POST",
+            &format!("/api/join/{}", jt.unwrap()),
+            Some(g),
+            Some(json!({"from_label": "Per", "amount_nok": 300})),
+        )
+        .await;
+        assert_eq!(st, StatusCode::CREATED);
+    }
+    let s = |k: &str| gift[k].as_str().unwrap().to_string();
+    (s("id"), s("token"))
+}
+
+#[sqlx::test]
+async fn a_lost_connection_stops_nothing_halfway(db: PgPool) {
+    let (app, rec) = setup(db);
+    let giver = device(&app, "org").await;
+    let opener = device(&app, "opener").await;
+    let (id, tok) = spleis_of(&app, std::slice::from_ref(&giver)).await;
+
+    post_and_hang_up(&app, &format!("/api/g/{tok}/open"), &opener);
+    soon("the giver's push", async || !rec.endpoints().is_empty()).await;
+
+    post_and_hang_up(&app, &format!("/api/gifts/{id}/sent"), &giver);
+    soon("the gift is sent", async || {
+        let uri = format!("/api/gifts/{id}");
+        call(&app, "GET", &uri, Some(&giver), None).await.1["status"] == "sent"
+    })
+    .await;
+}
+
+#[sqlx::test]
+async fn a_share_and_its_gift_are_sent_together(db: PgPool) {
+    let (app, _) = setup(db.clone());
+    let giver = device(&app, "org").await;
+    let (id, tok) = spleis_of(&app, std::slice::from_ref(&giver)).await;
+    open(&app, &tok).await;
+    let uri = format!("/api/gifts/{id}/sent");
+
+    // The database fails on the second write: the first must not stand alone.
+    sqlx::raw_sql(
+        "CREATE FUNCTION fail() RETURNS trigger LANGUAGE plpgsql AS \
+         $$ BEGIN RAISE EXCEPTION 'down'; END $$; \
+         CREATE TRIGGER down BEFORE UPDATE ON gift FOR EACH ROW EXECUTE FUNCTION fail()",
+    )
+    .execute(&db)
+    .await
+    .unwrap();
+    let (st, _) = call(&app, "POST", &uri, Some(&giver), None).await;
+    assert_eq!(st, StatusCode::INTERNAL_SERVER_ERROR);
+    sqlx::query("DROP TRIGGER down ON gift")
+        .execute(&db)
+        .await
+        .unwrap();
+
+    let (st, gift) = call(&app, "POST", &uri, Some(&giver), None).await;
+    assert_eq!(st, StatusCode::OK);
+    assert_eq!(gift["status"], "sent");
+}
+
+#[sqlx::test]
+async fn givers_marking_at_the_same_moment_finish_the_gift(db: PgPool) {
+    let (app, _) = setup(db.clone());
+    let mut givers = Vec::new();
+    for name in ["a", "b", "c", "d", "e"] {
+        givers.push(device(&app, name).await);
+    }
+    let (id, tok) = spleis_of(&app, &givers).await;
+    open(&app, &tok).await;
+    // Slow commits, so each giver looks for unsent shares while the others are not yet visible.
+    sqlx::raw_sql(
+        "CREATE FUNCTION slow() RETURNS trigger LANGUAGE plpgsql AS \
+         $$ BEGIN PERFORM pg_sleep(0.1); RETURN NULL; END $$; \
+         CREATE CONSTRAINT TRIGGER slow AFTER UPDATE ON contribution \
+         DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION slow()",
+    )
+    .execute(&db)
+    .await
+    .unwrap();
+    let uri = format!("/api/gifts/{id}/sent");
+    let all = givers
+        .iter()
+        .map(|g| call(&app, "POST", &uri, Some(g), None));
+    for (st, _) in futures_util::future::join_all(all).await {
+        assert_eq!(st, StatusCode::OK);
+    }
+    let (_, gift) = call(
+        &app,
+        "GET",
+        &format!("/api/gifts/{id}"),
+        Some(&givers[0]),
+        None,
+    )
+    .await;
+    assert_eq!(gift["status"], "sent");
+}

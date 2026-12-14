@@ -109,7 +109,7 @@ Varselet inneholder bare `gift_id`. Service workeren åpner `/app/gift/{id}`, og
 
 ## Status
 
-`created` → `opened` → `sent`, eller `created`/`opened` → `cancelled`. Overgangene er betingede `UPDATE ... WHERE status = $n`, så en dobbel skanning gir aldri to varsler. Å bli med i en spleis tar `FOR SHARE` på gaven, så ingen blir med i en gave som åpnes i samme øyeblikk.
+`created` → `opened` → `sent`, eller `created`/`opened` → `cancelled`. Overgangene er betingede `UPDATE ... WHERE status = $n`, så en dobbel skanning gir aldri to varsler. Å bli med i en spleis tar `FOR SHARE` på gaven, så ingen blir med i en gave som åpnes i samme øyeblikk. Andelen og gaven markeres som sendt i én transaksjon, og alt som endrer noe kjører ferdig selv om telefonen mister forbindelsen.
 
 ## Sikkerhet og personvern
 
