@@ -548,6 +548,12 @@ async fn mark_sent(
 
 pub async fn send_share(s: &AppState, dev: &Device, id: &str) -> ApiResult<GiftView> {
     let t = now();
+    let mut tx = s.db.begin().await?;
+    // Givers in a spleis take turns, so the last one sees that every other share is sent.
+    sqlx::query("SELECT 1 FROM gift WHERE id = $1 FOR UPDATE")
+        .bind(id)
+        .execute(&mut *tx)
+        .await?;
     let done = sqlx::query(
         "UPDATE contribution c SET sent_at = $1 FROM gift g \
          WHERE c.gift_id = $2 AND c.account_id = $3 AND c.sent_at IS NULL AND g.id = c.gift_id \
@@ -556,9 +562,10 @@ pub async fn send_share(s: &AppState, dev: &Device, id: &str) -> ApiResult<GiftV
     .bind(t)
     .bind(id)
     .bind(&dev.account_id)
-    .execute(&s.db)
+    .execute(&mut *tx)
     .await?;
     if done.rows_affected() == 0 {
+        tx.rollback().await?;
         let v = view(s, dev, id).await?;
         return match (v.my_sent_at, v.status.as_str()) {
             (Some(_), _) => Ok(v),
@@ -573,8 +580,9 @@ pub async fn send_share(s: &AppState, dev: &Device, id: &str) -> ApiResult<GiftV
     )
     .bind(t)
     .bind(id)
-    .execute(&s.db)
+    .execute(&mut *tx)
     .await?;
+    tx.commit().await?;
     view(s, dev, id).await
 }
 

@@ -96,8 +96,24 @@ pub fn app(state: AppState) -> Router {
         .merge(page::router(&limit))
         .merge(app::router(&limit, &login))
         .with_state(state)
+        .layer(axum::middleware::from_fn(finish_writes))
         .layer(axum::middleware::from_fn(error_pages))
         .layer(axum::middleware::map_response(security_headers))
+}
+
+/// A request that changes something runs to its end even if the phone loses its connection:
+/// the server drops the handler then, which could open a gift without telling the giver.
+async fn finish_writes(
+    req: axum::extract::Request,
+    next: axum::middleware::Next,
+) -> axum::response::Response {
+    if req.method().is_safe() {
+        return next.run(req).await;
+    }
+    match tokio::spawn(next.run(req)).await {
+        Ok(res) => res,
+        Err(e) => std::panic::resume_unwind(e.into_panic()),
+    }
 }
 
 /// A page that fails shows a page: outside `/api/`, an error that is not already HTML
