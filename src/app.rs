@@ -2,6 +2,8 @@
 //! bearer lives in an HttpOnly cookie, made at the first post. The only client code is
 //! the Rust/WASM module in `client/` (push button) and `static/sw.js`.
 
+use std::sync::LazyLock;
+
 use axum::{
     Form, Router,
     extract::{Path, Query, State},
@@ -17,7 +19,7 @@ use crate::{
     design,
     error::{ApiError, ApiResult},
     login,
-    page::{esc, html_with_csp, kroner, layout_with_head},
+    page::{esc, gzip, html_with_csp, kroner, layout_with_head, or_gzip},
 };
 
 const DAY: i64 = 24 * 60 * 60;
@@ -97,11 +99,19 @@ pub fn router(limit: &crate::Limit, login: &crate::Limit) -> Router<AppState> {
         )
         .route(
             "/pkg/client.js",
-            get(|| asset("text/javascript", "max-age=300", GLUE)),
+            get(|req: HeaderMap| async move {
+                static GZ: LazyLock<Vec<u8>> = LazyLock::new(|| gzip(GLUE));
+                let res = asset("text/javascript", "max-age=300", GLUE).await;
+                or_gzip(&req, res, &GZ)
+            }),
         )
         .route(
             "/pkg/client_bg.wasm",
-            get(|| asset("application/wasm", "max-age=300", WASM)),
+            get(|req: HeaderMap| async move {
+                static GZ: LazyLock<Vec<u8>> = LazyLock::new(|| gzip(WASM));
+                let res = asset("application/wasm", "max-age=300", WASM).await;
+                or_gzip(&req, res, &GZ)
+            }),
         )
         .route(
             "/manifest.webmanifest",

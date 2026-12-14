@@ -2104,6 +2104,7 @@ version = "0.1.0"
 dependencies = [
  "axum",
  "ct-codecs",
+ "flate2",
  "futures-util",
  "governor",
  "hex",

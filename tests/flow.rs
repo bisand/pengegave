@@ -651,6 +651,51 @@ async fn giver_app_with_cookie(db: PgPool) {
     }
 }
 
+#[sqlx::test]
+async fn big_files_are_gzipped_only_when_asked(db: PgPool) {
+    let app = app(AppState::new(
+        db,
+        Arc::new(Recorder::default()),
+        "https://pengegave.eu",
+    ));
+    let get = async |uri: &str, accept: Option<&str>| {
+        let mut req = Request::get(uri);
+        if let Some(a) = accept {
+            req = req.header("accept-encoding", a);
+        }
+        let res = app
+            .clone()
+            .oneshot(req.body(Body::empty()).unwrap())
+            .await
+            .unwrap();
+        assert_eq!(res.status(), StatusCode::OK, "{uri}");
+        let h = |n: &str| res.headers().get(n).map(|v| v.to_str().unwrap().to_owned());
+        let (encoding, kind) = (h("content-encoding"), h("content-type"));
+        assert_eq!(h("vary").as_deref(), Some("accept-encoding"), "{uri}");
+        let body = res.into_body().collect().await.unwrap().to_bytes();
+        (encoding, kind, body)
+    };
+    for uri in ["/stil.css", "/pkg/client.js", "/pkg/client_bg.wasm"] {
+        let (encoding, kind, raw) = get(uri, None).await;
+        assert_eq!(encoding, None, "{uri}");
+        for refused in ["br", "gzip;q=0"] {
+            let (encoding, _, body) = get(uri, Some(refused)).await;
+            assert!(encoding.is_none() && body == raw, "{uri} {refused}");
+        }
+        let (encoding, packed_kind, packed) = get(uri, Some("gzip, deflate, br, zstd")).await;
+        assert_eq!(encoding.as_deref(), Some("gzip"), "{uri}");
+        assert_eq!(packed_kind, kind, "{uri}");
+        assert!(packed.len() * 2 < raw.len(), "{uri}");
+        let mut unpacked = Vec::new();
+        std::io::Read::read_to_end(
+            &mut flate2::read::GzDecoder::new(&packed[..]),
+            &mut unpacked,
+        )
+        .unwrap();
+        assert!(unpacked == raw, "{uri}");
+    }
+}
+
 #[derive(Default)]
 struct Mailbox(Mutex<Vec<(String, String)>>);
 

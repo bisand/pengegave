@@ -36,6 +36,7 @@ tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 tower_governor = { version = "0.8", default-features = false, features = ["axum"] }
 governor = "0.10"
 svg2pdf = "0.13.0"
+flate2 = "1"
 
 [dev-dependencies]
 tower = { version = "0.5", features = ["util"] }
