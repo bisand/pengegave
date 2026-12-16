@@ -109,6 +109,25 @@ The header is cropped hard on iPhone: keep the title and the three phones inside
 Keep the finished files in `docs/app-store/` (`01-gave.png`, `iphone-6.3/`, `ipad-*.png`,
 `duo-*.png`, `header.png`) and commit them on a branch.
 
+## Google Play (Android emulator)
+
+Same demo server and captions; devices `android` (1080x1920 frames from the Pixel 8 AVD
+`pengegave`, 1080x2400) and `feature` (the 1024x500 feature graphic, `screens` like the header).
+Files go in `docs/google-play/`. What differs from iOS:
+
+- Build: `JAVA_HOME=/opt/homebrew/opt/openjdk@17/libexec/openjdk.jdk/Contents/Home`, BASE in
+  `native/src/lib.rs` set to `http://127.0.0.1:3077` (revert after; `git -C <repo>` in the trap,
+  the build `cd`s into `native/`), `cargo tauri android build --debug --apk --target aarch64`.
+- `adb reverse tcp:3077 tcp:3077` so the emulator reaches the local server.
+- Links from outside (`am start -d`) are ignored for any host but pengegave.eu, so steer the
+  debug WebView over CDP: `adb forward tcp:9333 localabstract:webview_devtools_remote_<pid>`,
+  then `Page.navigate` / `Runtime.evaluate` (log in by filling the forms). Remove that forward
+  before `frame.py`: `cap.mjs` uses port 9333 too.
+- The shell sets its `app=android` cookie for pengegave.eu only; set it with
+  `document.cookie` on 127.0.0.1, or the home page shows the browser's push hint.
+- Clean status bar: `adb shell settings put global sysui_demo_allowed 1`, then the
+  `com.android.systemui.demo` broadcasts (clock 0941, battery 100, mobile hide, notifications off).
+
 ## 5. Upload and release
 
 Read `references/app-store-connect.md` before touching App Store Connect: it has the URLs, how
