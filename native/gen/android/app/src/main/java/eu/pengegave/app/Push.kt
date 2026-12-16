@@ -13,6 +13,7 @@ import android.webkit.CookieManager
 import android.webkit.WebView
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
+import androidx.core.view.WindowCompat
 import app.tauri.annotation.Command
 import app.tauri.annotation.Permission
 import app.tauri.annotation.PermissionCallback
@@ -120,6 +121,17 @@ class PushPlugin(private val activity: Activity) : Plugin(activity) {
                 invoke.resolve()
             }
         }
+    }
+
+    /** The page under the edge-to-edge status bar is dark: light clock and icons (src/lib.rs). */
+    @Command
+    fun statusBar(invoke: Invoke) {
+        val dark = invoke.getArgs().getBoolean("dark", false)
+        activity.runOnUiThread {
+            WindowCompat.getInsetsController(activity.window, activity.window.decorView)
+                .isAppearanceLightStatusBars = !dark
+        }
+        invoke.resolve()
     }
 
     /** Like [ask], but only while Android has never asked: no settings detour, no repeat. */

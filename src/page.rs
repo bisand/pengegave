@@ -146,8 +146,11 @@ pub(crate) fn html_with_csp(status: StatusCode, body: &str, csp: &str) -> Respon
         .into_response()
 }
 
+/// The Rust/WASM client: feedback on bad networks, and the Android app's status bar colour.
+const BOOT: &str = "<script type=\"module\" src=\"/boot.js\"></script>";
+
 fn layout(title: &str, class: &str, main: &str) -> String {
-    layout_with_head(title, class, "", main)
+    layout_with_head(title, class, BOOT, main)
 }
 
 pub(crate) fn layout_with_head(title: &str, class: &str, head: &str, main: &str) -> String {
@@ -240,8 +243,6 @@ fn render(base_url: &str, tok: &str, g: &PublicGift, signed_in: bool) -> String 
             keep = if signed_in { "" } else { KEEP_IT },
         )
     };
-    // The client only adds feedback on bad networks; the form works without it.
-    let boot = "<script type=\"module\" src=\"/boot.js\"></script>";
     // Safari on iOS offers the app above the page; "Open" lands on this same gift.
     let banner = format!(
         "<meta name=\"apple-itunes-app\" content=\"app-id={APP_STORE_ID}, app-argument={}/g/{}\">",
@@ -251,7 +252,7 @@ fn render(base_url: &str, tok: &str, g: &PublicGift, signed_in: bool) -> String 
     layout_with_head(
         &format!("En gave til {to}"),
         &class,
-        &format!("{banner}{boot}"),
+        &format!("{banner}{BOOT}"),
         &format!("{back}{main}"),
     )
 }

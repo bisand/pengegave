@@ -33,6 +33,62 @@ fn wire_page() {
     haptics::opening();
     duo::flip();
     push();
+    status_bar();
+}
+
+/// The Android app draws its status bar over the page and does not see the page's colour: tell
+/// it whether the top of this page is dark, so the clock and icons stay readable. (iOS adapts.)
+fn status_bar() {
+    let Some(window) = web_sys::window() else {
+        return;
+    };
+    let Some(doc) = window.document() else {
+        return;
+    };
+    let in_app = doc
+        .dyn_ref::<web_sys::HtmlDocument>()
+        .and_then(|d| d.cookie().ok())
+        .is_some_and(|c| c.split(';').any(|kv| kv.trim() == "app=android"));
+    if !in_app {
+        return;
+    }
+    // The first element with a colour, from what sits under the status bar up to <html>.
+    let width = window
+        .inner_width()
+        .ok()
+        .and_then(|w| w.as_f64())
+        .unwrap_or(0.0);
+    let mut el = doc.element_from_point((width / 2.0) as f32, 1.0);
+    let mut dark = None;
+    while let (Some(e), None) = (el, dark) {
+        dark = window
+            .get_computed_style(&e)
+            .ok()
+            .flatten()
+            .and_then(|s| s.get_property_value("background-color").ok())
+            .and_then(|c| is_dark(&c));
+        el = e.parent_element();
+    }
+    if let Some(dark) = dark {
+        let m = if dark { "mork" } else { "lys" };
+        let _ = window.location().assign(&format!("/app/statuslinje?m={m}"));
+    }
+}
+
+/// `rgb(r, g, b)` or `rgba(…)` as computed by the browser; None for anything else.
+/// Whole numbers only: parsing decimals would add 20 KB of float code to the WASM.
+fn is_dark(css: &str) -> Option<bool> {
+    let inner = css.strip_prefix("rgba(").or(css.strip_prefix("rgb("))?;
+    let parts: Vec<&str> = inner
+        .trim_end_matches(')')
+        .split(',')
+        .map(str::trim)
+        .collect();
+    if parts.get(3) == Some(&"0") {
+        return None; // transparent: the colour is somewhere else
+    }
+    let [r, g, b] = [0, 1, 2].map(|i| parts.get(i).and_then(|v| v.parse::<u32>().ok()));
+    Some(299 * r? + 587 * g? + 114 * b? < 140_000)
 }
 
 fn push() {
@@ -341,7 +397,16 @@ fn status(text: &str) {
 
 #[cfg(test)]
 mod tests {
-    use super::code_format;
+    use super::{code_format, is_dark};
+
+    #[test]
+    fn page_colour_decides_the_status_bar() {
+        assert_eq!(is_dark("rgb(122, 16, 36)"), Some(true)); // jul red
+        assert_eq!(is_dark("rgb(18, 74, 58)"), Some(true)); // green
+        assert_eq!(is_dark("rgb(243, 239, 230)"), Some(false)); // the app's cream
+        assert_eq!(is_dark("rgba(0, 0, 0, 0)"), None);
+        assert_eq!(is_dark("color(srgb 1 1 1)"), None);
+    }
 
     #[test]
     fn code_gets_its_hyphen() {
