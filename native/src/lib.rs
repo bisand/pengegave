@@ -15,6 +15,9 @@ const SCAN_PATH: &str = "/app/skann";
 const PUSH_PATH: &str = "/app/varsler";
 /// `?m=lett|medium|suksess` from the web client: UIKit haptics, the page stays.
 const HAPTIC_PATH: &str = "/app/haptikk";
+/// `?m=mork|lys` from the web client in the Android app: whether the page under the status bar
+/// is dark, so the clock and icons can turn light (iOS adapts by itself).
+const STATUS_PATH: &str = "/app/statuslinje";
 
 /// True while the camera is up.
 static SCANNING: AtomicBool = AtomicBool::new(false);
@@ -29,6 +32,8 @@ enum Route {
     Push,
     /// Force feedback for the opening animation.
     Haptic,
+    /// The page's colour under the Android status bar.
+    StatusBar,
     /// Pages bundled in `dist/`.
     Local,
     /// Vipps and the rest of the web: handed to the system.
@@ -44,6 +49,7 @@ fn route(url: &Url) -> Route {
         _ if url.path() == SCAN_PATH && url.query().is_none() => Route::Scan,
         _ if url.path() == PUSH_PATH => Route::Push,
         _ if url.path() == HAPTIC_PATH => Route::Haptic,
+        _ if url.path() == STATUS_PATH => Route::StatusBar,
         _ => Route::App,
     }
 }
@@ -95,6 +101,11 @@ fn on_navigation(app: &AppHandle, url: &Url) -> bool {
         Route::Haptic => {
             #[cfg(target_os = "ios")]
             haptic::play(url.query().unwrap_or(""));
+            false
+        }
+        Route::StatusBar => {
+            #[cfg(target_os = "android")]
+            push::status_bar(app, url.query() == Some("m=mork"));
             false
         }
         Route::External => {
@@ -577,22 +588,28 @@ mod push {
     }
 
     /// Off the UI thread, which the Kotlin side needs (see `Route::External`).
-    fn run(app: &AppHandle, command: &'static str) {
+    fn run(app: &AppHandle, command: &'static str, args: serde_json::Value) {
         let app = app.clone();
         std::thread::spawn(move || {
             let push = &app.state::<Push<tauri::Wry>>().0;
-            let _ = push.run_mobile_plugin::<serde_json::Value>(command, ());
+            let _ = push.run_mobile_plugin::<serde_json::Value>(command, args);
         });
+    }
+
+    /// Light clock and icons over a dark page, dark ones over a light page. In this plugin
+    /// because it is the shell's only Kotlin plugin.
+    pub fn status_bar(app: &AppHandle, dark: bool) {
+        run(app, "statusBar", serde_json::json!({ "dark": dark }));
     }
 
     /// "Slå på varsler": ask, or open the notification settings if Android asked before.
     pub fn ask(app: &AppHandle) {
-        run(app, "ask");
+        run(app, "ask", serde_json::Value::Null);
     }
 
     /// Like [`ask`], but only while Android has never asked.
     pub fn ask_once(app: &AppHandle) {
-        run(app, "askOnce");
+        run(app, "askOnce", serde_json::Value::Null);
     }
 
     #[derive(serde::Deserialize)]
@@ -689,6 +706,10 @@ mod tests {
         assert_eq!(r("https://pengegave.eu/app/skann?feil=1"), Route::App);
         assert_eq!(r("https://pengegave.eu/app/varsler"), Route::Push);
         assert_eq!(r("https://pengegave.eu/app/haptikk?m=lett"), Route::Haptic);
+        assert_eq!(
+            r("https://pengegave.eu/app/statuslinje?m=mork"),
+            Route::StatusBar
+        );
         assert_eq!(r("tauri://localhost/skann.html"), Route::Local);
         assert_eq!(r("vipps://"), Route::External);
         assert_eq!(r("https://pengegave.eu.evil.com/g/abc"), Route::External);
