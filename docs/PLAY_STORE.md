@@ -140,7 +140,7 @@ The `.aab` lands in `gen/android/app/build/outputs/bundle/universalRelease/`.
 - [ ] `ANDROID_CERT_SHA256` set in `deploy/app.yaml` (after the first upload).
 - [ ] Real-device test: scan a gift with the in-app scanner, open a gift link from another app
       (App Link), tap «Send … i Vipps» with Vipps installed.
-- [ ] Screenshots: phone, at least 2 (1080×1920 or larger, 9:16); a 1024×500 feature graphic;
-      512×512 icon (`static/ikon-512.png`).
+- [x] Screenshots: `docs/google-play/01-gave.png` … `05-oversikt.png` (1080×1920), feature
+      graphic `docs/google-play/feature-graphic.png` (1024×500); 512×512 icon `static/ikon-512.png`.
 - [ ] Data safety, content rating, target audience, ads, financial features (above).
 - [ ] Countries: Norway only (Vipps is Norwegian; the UI is Norwegian only).

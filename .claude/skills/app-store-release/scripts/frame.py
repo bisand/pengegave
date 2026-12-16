@@ -4,7 +4,7 @@
     python3 frame.py slides.json
 
 slides.json:
-    {"device": "iphone" | "ipad" | "duo" | "header",
+    {"device": "iphone" | "ipad" | "duo" | "header" | "android" | "feature",
      "out_dir": "docs/app-store",
      "slides": [{"name": "01-gave", "title": "Gi penger som en ekte gave",
                  "sub": "Pakket inn, med navn og hilsen", "screen": "/abs/path/inner.png",
@@ -12,7 +12,7 @@ slides.json:
 
 `screen` is a simulator screenshot at the device's native size. For "duo", a slide with
 `closed` shows the closed phone (outer screen) beside the unfolded one (`screen`) with a
-"Brett ut" arrow. For "header", give `screens` (three paths) instead of `screen`.
+"Brett ut" arrow. For "header" and "feature", give `screens` (three paths) instead of `screen`.
 Output: <out_dir>/<prefix><name>.png at the exact pixel size App Store Connect wants.
 """
 import json
@@ -38,6 +38,12 @@ DEVICES = {
     # Product page header 3840x1646
     "header": dict(w=1920, h=823, dpr=2, prefix="", h1=76, sub=28, pad="0",
                    shot=(1320, 2868), frame=None),
+    # Google Play phone screenshot 1080x1920 (9:16) around an emulator capture (Pixel 8, 1080x2400)
+    "android": dict(w=360, h=640, dpr=3, prefix="", h1=27, sub=14, pad="38px 24px 0",
+                    shot=(1080, 2400), frame=dict(top=134, width=208, border=6, radius=25)),
+    # Google Play feature graphic 1024x500: text left, three Android screens right
+    "feature": dict(w=512, h=250, dpr=2, prefix="", h1=25, sub=11, pad="0",
+                    shot=(1080, 2400), frame=None),
 }
 
 BASE_CSS = """
@@ -81,6 +87,14 @@ def body(dev, d, s):
                 + phone(a, 890, 150, 262, sw, sh, 8, 44, extra="transform:rotate(-6deg);")
                 + phone(b, 1140, 110, 262, sw, sh, 8, 44, extra="z-index:2;")
                 + phone(c, 1390, 150, 262, sw, sh, 8, 44, extra="transform:rotate(6deg);"))
+    if dev == "feature":
+        a, b, c = s["screens"]
+        sw, sh = d["shot"]
+        return (f'<div style="position:absolute;left:34px;top:50%;transform:translateY(-50%);width:200px">'
+                f'<h1 style="text-align:left">{s["title"]}</h1><p style="text-align:left;margin-top:6px">{s["sub"]}</p></div>'
+                + phone(a, 236, 34, 84, sw, sh, 3, 12, extra="transform:rotate(-6deg);")
+                + phone(b, 316, 22, 84, sw, sh, 3, 12, extra="z-index:2;")
+                + phone(c, 396, 34, 84, sw, sh, 3, 12, extra="transform:rotate(6deg);"))
     head = f'<h1>{s["title"]}</h1><p>{s["sub"]}</p>'
     f = d["frame"]
     sw, sh = d["shot"]
