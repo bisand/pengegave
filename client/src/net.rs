@@ -115,6 +115,8 @@ fn click(e: Event) {
         || !a.target().is_empty()
         || a.has_attribute("download")
         || a.pathname() == "/app/skann"
+        // A PDF is no page: the browser shows it, or the app hands it to the share sheet.
+        || a.pathname().ends_with(".pdf")
         || (same_page && !a.hash().is_empty())
     {
         return;
