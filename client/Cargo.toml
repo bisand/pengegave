@@ -22,4 +22,5 @@ web-sys = { version = "0.3", features = [
   "Event", "EventTarget", "MouseEvent", "HtmlFormElement", "HtmlAnchorElement",
   "HtmlMediaElement", "FormData", "UrlSearchParams", "DomParser", "SupportedType",
   "Location", "History", "Storage", "MediaQueryList", "DomTokenList", "NodeList", "Node", "HtmlHeadElement", "HtmlDocument", "CssStyleDeclaration",
+  "ShareData", "Blob", "File", "FilePropertyBag",
 ] }

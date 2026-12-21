@@ -11,6 +11,8 @@ mod duo;
 mod haptics;
 mod net;
 
+use std::{cell::RefCell, rc::Rc};
+
 use js_sys::{JSON, Reflect, Uint8Array};
 use wasm_bindgen::{JsCast, prelude::*};
 use wasm_bindgen_futures::{JsFuture, spawn_local};
@@ -34,6 +36,86 @@ fn wire_page() {
     duo::flip();
     push();
     status_bar();
+    share_pdf();
+}
+
+/// In the iOS and Android apps a PDF link fills the WebView with no way back and no print:
+/// hand the card to the system share sheet (print, Files, Mail) instead. The PDF is fetched
+/// ahead, because the share sheet only opens inside the tap. Browsers keep the plain link.
+fn share_pdf() {
+    let Some(link) = element("pdf").and_then(|e| e.dyn_into::<web_sys::HtmlAnchorElement>().ok())
+    else {
+        return;
+    };
+    let Some(window) = web_sys::window() else {
+        return;
+    };
+    let cookies = window
+        .document()
+        .and_then(|d| d.dyn_into::<web_sys::HtmlDocument>().ok())
+        .and_then(|d| d.cookie().ok())
+        .unwrap_or_default();
+    let has = |c: &str| cookies.split(';').any(|kv| kv.trim() == c);
+    // `pdf=app`: an app version that shows PDFs itself, which needs the plain link.
+    let in_app = (has("app=ios") || has("app=android")) && !has("pdf=app");
+    if !in_app || !Reflect::has(&window.navigator(), &"canShare".into()).unwrap_or(false) {
+        return;
+    }
+    link.set_text_content(Some("Del eller skriv ut kortet"));
+    let ready: Rc<RefCell<Option<web_sys::ShareData>>> = Rc::default();
+    let url = link.href();
+    let fill = ready.clone();
+    spawn_local(async move {
+        // On failure the tap says so.
+        if let Ok(data) = pdf_share_data(&url).await {
+            *fill.borrow_mut() = Some(data);
+        }
+    });
+    let on_tap = Closure::<dyn FnMut(web_sys::Event)>::new(move |e: web_sys::Event| {
+        e.prevent_default();
+        let nav = match web_sys::window() {
+            Some(w) => w.navigator(),
+            None => return,
+        };
+        match ready.borrow().as_ref() {
+            Some(data) if nav.can_share_with_data(data) => {
+                // Rejected when the giver closes the sheet: nothing to report.
+                let _ = nav.share_with_data(data);
+            }
+            Some(_) => card_hint("Kunne ikke dele PDF-en her. Send den på e-post i stedet."),
+            None => card_hint("PDF-en lages fortsatt. Prøv igjen om et øyeblikk."),
+        }
+    });
+    let _ = link.add_event_listener_with_callback("click", on_tap.as_ref().unchecked_ref());
+    on_tap.forget();
+}
+
+async fn pdf_share_data(url: &str) -> Result<web_sys::ShareData, JsValue> {
+    let window = web_sys::window().ok_or("window")?;
+    let res: Response = JsFuture::from(window.fetch_with_str(url))
+        .await?
+        .dyn_into()?;
+    if !res.ok() {
+        return Err(format!("HTTP {}", res.status()).into());
+    }
+    let blob: web_sys::Blob = JsFuture::from(res.blob()?).await?.dyn_into()?;
+    let opts = web_sys::FilePropertyBag::new();
+    opts.set_type("application/pdf");
+    let file = web_sys::File::new_with_blob_sequence_and_options(
+        &js_sys::Array::of1(&blob),
+        "gavekort.pdf",
+        &opts,
+    )?;
+    let data = web_sys::ShareData::new();
+    data.set_files(&js_sys::Array::of1(&file));
+    Ok(data)
+}
+
+/// The hint under the PDF button.
+fn card_hint(text: &str) {
+    if let Some(el) = element("pdf").and_then(|a| a.next_element_sibling()) {
+        el.set_text_content(Some(text));
+    }
 }
 
 /// The Android app draws its status bar over the page and does not see the page's colour: tell

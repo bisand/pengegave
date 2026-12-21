@@ -1274,7 +1274,7 @@ async fn card_page(
         "<h1>Gavekort til {to}</h1>{notice}\
          <div class=\"kort-forhand\">{svg}</div>\
          <nav class=\"piller\" aria-label=\"Størrelse\">{size_links}</nav>\
-         <a class=\"knapp\" href=\"/app/gave/{gid}/kort.pdf?storrelse={z}\">Last ned PDF ({z_up})</a>\
+         <a class=\"knapp\" id=\"pdf\" href=\"/app/gave/{gid}/kort.pdf?storrelse={z}\">Last ned PDF ({z_up})</a>\
          <p class=\"hint midt\">Åpne PDF-en for å skrive den ut eller dele den. Skriv ut i faktisk størrelse, ikke «tilpass siden».</p>\
          {mail}{design_form}",
         svg = card_svg(&g, &url, size.0),
