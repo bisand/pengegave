@@ -50,6 +50,9 @@ header lost its third phone; pulling the content toward the centre fixed it.
   has carried over so far.
 - What's New: the user prefers short and general, in Norwegian, e.g. "Små forbedringer og bedre
   personvern: en åpnet gave kan bare ses av den som åpnet den og giverne."
+- A new version (the **+** next to iOS App → version number → **Create**) starts with the
+  previous version's What's New already filled in. Click the box, **cmd+a**, then type: typing
+  into it straight away appends to the old text. Zoom on the box before **Save**.
 
 ## New build to TestFlight
 
