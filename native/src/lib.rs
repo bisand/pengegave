@@ -36,6 +36,8 @@ enum Route {
     StatusBar,
     /// Pages bundled in `dist/`.
     Local,
+    /// The gift card PDF: the share sheet (print, Files, Mail) instead of a full-screen PDF.
+    Pdf,
     /// Vipps and the rest of the web: handed to the system.
     External,
 }
@@ -50,6 +52,7 @@ fn route(url: &Url) -> Route {
         _ if url.path() == PUSH_PATH => Route::Push,
         _ if url.path() == HAPTIC_PATH => Route::Haptic,
         _ if url.path() == STATUS_PATH => Route::StatusBar,
+        _ if url.path().ends_with(".pdf") => Route::Pdf,
         _ => Route::App,
     }
 }
@@ -107,6 +110,11 @@ fn on_navigation(app: &AppHandle, url: &Url) -> bool {
             #[cfg(target_os = "android")]
             push::status_bar(app, url.query() == Some("m=mork"));
             false
+        }
+        Route::Pdf => {
+            #[cfg(target_os = "ios")]
+            pdf::open(app, url);
+            cfg!(not(target_os = "ios")) // elsewhere the WebView shows it, as before
         }
         Route::External => {
             stop_scan(app);
@@ -311,6 +319,139 @@ mod scroll {
     }
 }
 
+/// WKWebView would show the card PDF full-screen, with no way back and no print. The WebView
+/// downloads it instead, with its own cookies (the device cookie), and the share sheet offers
+/// print, Files and Mail. The `pdf=app` cookie tells the web client to leave the link alone.
+#[cfg(target_os = "ios")]
+mod pdf {
+    use std::{cell::OnceCell, path::PathBuf};
+
+    use block2::{DynBlock, RcBlock};
+    use objc2::{
+        DefinedClass, MainThreadMarker, MainThreadOnly, define_class, msg_send, rc::Retained,
+        runtime::AnyObject,
+    };
+    use objc2_foundation::{NSArray, NSObject, NSString, NSURL};
+    use objc2_ui_kit::UIView;
+    use tauri::{AppHandle, Manager, Url};
+
+    define_class!(
+        /// WKDownloadDelegate; holds the WKWebView the share sheet comes up over.
+        #[unsafe(super(NSObject))]
+        #[thread_kind = MainThreadOnly]
+        #[name = "PengegavePdf"]
+        #[ivars = Retained<AnyObject>]
+        struct Saver;
+
+        impl Saver {
+            #[unsafe(method(download:decideDestinationUsingResponse:suggestedFilename:completionHandler:))]
+            fn destination(
+                &self,
+                _download: &AnyObject,
+                _response: &AnyObject,
+                _name: &NSString,
+                done: &DynBlock<dyn Fn(*mut NSURL)>,
+            ) {
+                let _ = std::fs::remove_file(file()); // WebKit will not overwrite
+                done.call((Retained::as_ptr(&file_url()).cast_mut(),));
+            }
+
+            #[unsafe(method(downloadDidFinish:))]
+            fn finished(&self, _download: &AnyObject) {
+                share(self.ivars());
+            }
+
+            #[unsafe(method(download:didFailWithError:resumeData:))]
+            fn failed(&self, _download: &AnyObject, _error: &AnyObject, _resume: *mut AnyObject) {}
+        }
+    );
+
+    thread_local! {
+        static SAVER: OnceCell<Retained<Saver>> = const { OnceCell::new() };
+    }
+
+    fn file() -> PathBuf {
+        std::env::temp_dir().join("gavekort.pdf")
+    }
+
+    fn file_url() -> Retained<NSURL> {
+        NSURL::fileURLWithPath(&NSString::from_str(&file().to_string_lossy()))
+    }
+
+    pub fn open(app: &AppHandle, url: &Url) {
+        let Some(window) = app.get_webview_window("main") else {
+            return;
+        };
+        let url = url.to_string();
+        let _ = window.with_webview(move |wv| {
+            let mtm = MainThreadMarker::new().expect("main thread");
+            let webview =
+                unsafe { Retained::retain(wv.inner().cast::<AnyObject>()) }.expect("webview");
+            let saver = SAVER.with(|s| {
+                s.get_or_init(|| {
+                    let s = Saver::alloc(mtm).set_ivars(webview.clone());
+                    unsafe { msg_send![super(s), init] }
+                })
+                .clone()
+            });
+            let Some(url) = NSURL::URLWithString(&NSString::from_str(&url)) else {
+                return;
+            };
+            // The delegate is weak; `SAVER` keeps it alive.
+            let done = RcBlock::new(move |download: *mut AnyObject| {
+                if !download.is_null() {
+                    let _: () = unsafe { msg_send![download, setDelegate: &*saver] };
+                }
+            });
+            unsafe {
+                let request: Retained<AnyObject> =
+                    msg_send![objc2::class!(NSURLRequest), requestWithURL: &*url];
+                let _: () =
+                    msg_send![&webview, startDownloadUsingRequest: &*request, completionHandler: &*done];
+            }
+        });
+    }
+
+    fn share(webview: &AnyObject) {
+        let items = NSArray::from_retained_slice(&[file_url()]);
+        unsafe {
+            let sheet: Retained<AnyObject> = msg_send![
+                msg_send![objc2::class!(UIActivityViewController), alloc],
+                initWithActivityItems: &*items,
+                applicationActivities: None::<&AnyObject>
+            ];
+            // iPad shows the sheet as a popover, which needs an anchor: the middle of the page.
+            let pop: *mut AnyObject = msg_send![&sheet, popoverPresentationController];
+            if !pop.is_null() {
+                let view = &*(webview as *const AnyObject).cast::<UIView>();
+                let mut at = view.bounds();
+                at.origin.x = at.size.width / 2.0;
+                at.origin.y = at.size.height / 2.0;
+                at.size.width = 0.0;
+                at.size.height = 0.0;
+                let _: () = msg_send![pop, setSourceView: webview];
+                let _: () = msg_send![pop, setSourceRect: at];
+                let _: () = msg_send![pop, setPermittedArrowDirections: 0usize];
+            }
+            let window: *mut AnyObject = msg_send![webview, window];
+            let mut top: *mut AnyObject = msg_send![window, rootViewController];
+            loop {
+                let next: *mut AnyObject = msg_send![top, presentedViewController];
+                if next.is_null() {
+                    break;
+                }
+                top = next;
+            }
+            let _: () = msg_send![
+                top,
+                presentViewController: &*sheet,
+                animated: true,
+                completion: None::<&DynBlock<dyn Fn()>>
+            ];
+        }
+    }
+}
+
 /// APNs. The device token reaches the server as the `apns` cookie, which the server reads
 /// with the device cookie on the next request. `app=ios` tells the web client to send
 /// "Slå på varsler" to [`PUSH_PATH`] instead of trying Web Push. A tapped push opens the gift.
@@ -449,6 +590,7 @@ mod push {
             );
         }
         set_cookie("app", "ios", None);
+        set_cookie("pdf", "app", None); // see `pdf`
         // Tokens can change; Apple asks for a fresh one every launch.
         with_status(|s| {
             if allowed(s) {
@@ -709,6 +851,10 @@ mod tests {
         assert_eq!(
             r("https://pengegave.eu/app/statuslinje?m=mork"),
             Route::StatusBar
+        );
+        assert_eq!(
+            r("https://pengegave.eu/app/gave/abc/kort.pdf?storrelse=a6"),
+            Route::Pdf
         );
         assert_eq!(r("tauri://localhost/skann.html"), Route::Local);
         assert_eq!(r("vipps://"), Route::External);
