@@ -67,6 +67,23 @@ xcodebuild -exportArchive -archivePath gen/apple/build/pengegave-app_iOS.xcarchi
 before the build can be picked in the version's **Build** section. Commit the version bump
 (`native: version X, build N`).
 
+Build 10 was "Ready to Submit" in TestFlight within minutes of the upload.
+
+### What to Test notes
+
+TestFlight → **iOS Builds** → the build number (link) → tab **Test Information** → the
+**What to Test** box → **Save** (top right). Reload to check it stuck. Norwegian, two short
+paragraphs: what changed, then what to check that the simulator could not (Universal Links, a
+tapped push). The build page lives at `.../apps/6844711660/testflight/ios/<build uuid>`; opening
+`.../apps/6844711660/testflight/ios` lands on the build list. If it bounces to the login page,
+the user signs in themselves.
+
+A missing push on a TestFlight build is not explained by "it is a test build": TestFlight uses
+the production APNs gateway, like the App Store. Check first that the gift was really opened in
+production (`SELECT status, count(*) FROM gift GROUP BY status` in postgres-1; see the cluster
+note): no `opened` row means the server never saw the opening and sent nothing. The server logs
+only failed pushes (`APNs push failed`), not sent ones.
+
 ## Deploy the server (Flux)
 
 Only when the user says to deploy. CI builds `ghcr.io/bisand/pengegave:sha-<short>` for every

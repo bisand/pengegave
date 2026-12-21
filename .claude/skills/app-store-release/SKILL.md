@@ -44,6 +44,37 @@ that asked for it, so the app must start its own login.
 at `http://127.0.0.1:3077`, lets `PG_START` pick the first page, builds for the simulator and
 restores the file. Check `git status` afterwards: that change must never be committed or shipped.
 
+**"Xcode Simulator SDK 27.3 is not installed".** Tauri refuses a simulator build unless a
+simulator runtime matches Xcode's SDK exactly; Xcode was 27.3 with 27.2 and 26.5 runtimes, which
+run the app fine (it targets iOS 16). Put a fake `xcrun` first on `PATH` that answers Tauri's
+check and passes everything else on (also in `native/README.md`):
+
+```sh
+mkdir -p <scratch>/fakebin && cat > <scratch>/fakebin/xcrun <<'SH'
+#!/bin/sh
+if [ "$1 $2 $3" = "simctl list runtimes" ]; then
+  echo '{"runtimes":[{"isAvailable":true,"version":"99.0","name":"iOS 99.0"}]}'; exit 0
+fi
+exec /usr/bin/xcrun "$@"
+SH
+chmod +x <scratch>/fakebin/xcrun
+PATH=<scratch>/fakebin:$PATH .claude/skills/app-store-release/scripts/screenshot-build.sh
+```
+
+Keep it in a scratch folder, never in the repo. It was harmless on `PATH` for the release build
+(section 5) too.
+
+**Cookies follow pengegave.eu.** The shell sets `app=ios`, `pdf=app` and `apns` for the domain
+`pengegave.eu` with Secure, so on `http://127.0.0.1` the web client does not know it runs in the
+app (no app-only behaviour, the browser's push hint). That is fine for store art. To test
+app-only web behaviour locally, also change the domain to the local host and drop
+`NSHTTPCookieSecure` in `set_cookie` for the throwaway build (`http://localhost` works:
+ATS exempts it).
+
+**Typing in the simulator.** The tool's `text` action could not type into the app's WebView
+("no text field … being edited"). Tapping the on-screen keyboard's keys works; the field
+must show its cursor first, and the page may have scrolled since the last screenshot.
+
 ## 3. Capture in the simulator
 
 Use the iOS simulator tool (`mcp__Claude_Code_iOS_Simulator__control`) with an explicit
@@ -140,6 +171,20 @@ The two things that cost a release slot when done wrong:
   user's call every time: ask, with the trade-off, before pulling a version from review.
 - Finish all assets before submitting. Two resubmits in one day happened because the Duo set was
   wrong; check every frame against the real device first.
+
+## The app shell: things to know before a release
+
+- **Scene lifecycle (since 0.1.7, build 10).** `native/Info.ios.plist` declares a
+  `UIApplicationSceneManifest` (one scene); tao 0.38 then runs on scenes. Without it, iOS 26+
+  laid out system sheets wrong in the app: the share sheet came up as a narrow popover, partly
+  below the screen, with Print hidden (Safari in the same simulator was fine, which is how it was
+  found). Never drop the manifest. With scenes, Universal Links and URLs reach the app through
+  tao's scene delegate, so check them on a device (a gift QR scanned with the camera, app closed
+  and open) and a tapped push, and say so in TestFlight's What to Test.
+- `cargo tauri ios build` copies `Info.ios.plist` into `native/gen/apple/pengegave-app_iOS/Info.plist`;
+  commit both.
+- The card PDF: `Route::Pdf` downloads it in the WebView and opens `UIActivityViewController`.
+  Check in the simulator that "Last ned PDF" gives a full-width share sheet with Skriv ut.
 
 ## Afterwards
 
