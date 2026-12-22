@@ -1017,7 +1017,11 @@ async fn many_phones_behind_one_address_can_log_in(db: PgPool) {
 #[sqlx::test]
 async fn gift_card_print_design_and_mail(db: PgPool) {
     let mail = Arc::new(Mailbox::default());
-    let mut state = AppState::new(db, Arc::new(Recorder::default()), "https://pengegave.eu");
+    let mut state = AppState::new(
+        db.clone(),
+        Arc::new(Recorder::default()),
+        "https://pengegave.eu",
+    );
     state.mailer = mail.clone();
     let app = app(state);
 
@@ -1036,12 +1040,12 @@ async fn gift_card_print_design_and_mail(db: PgPool) {
     assert!(html.contains("<svg") && html.contains("Til Mormor"));
     assert_eq!(page(&app, &card, None).await.0, StatusCode::UNAUTHORIZED);
 
-    // Change the design; the recipient page follows.
+    // Change the text and the design; the recipient page follows.
     let (st, loc, _) = form(
         &app,
         &card,
         Some(&me),
-        "theme=paske&wrapping=prikkete&storrelse=a5",
+        "recipient_label=Bestemor&from_label=Ola+og+Kari&message=God+p%C3%A5ske&theme=paske&wrapping=prikkete&storrelse=a5",
     )
     .await;
     assert_eq!(
@@ -1050,8 +1054,18 @@ async fn gift_card_print_design_and_mail(db: PgPool) {
     );
     let (_, html) = page(&app, &card, Some(&me)).await;
     assert!(html.contains("#fff1b8"), "påske colours on the card");
-    let (st, _, _) = form(&app, &card, Some(&me), "theme=nope&wrapping=kraft").await;
-    assert_ne!(st, StatusCode::SEE_OTHER, "unknown theme is refused");
+    for text in ["Til Bestemor", "fra Ola og Kari", "God påske"] {
+        assert!(html.contains(text), "{text}");
+    }
+    for bad in [
+        "recipient_label=X&from_label=Y&theme=nope&wrapping=kraft",
+        "recipient_label=+&from_label=Y&theme=jul&wrapping=kraft",
+    ] {
+        let (st, _, _) = form(&app, &card, Some(&me), bad).await;
+        assert_ne!(st, StatusCode::SEE_OTHER, "{bad} is refused");
+    }
+    let (_, html) = page(&app, &card, Some(&me)).await;
+    assert!(html.contains("Til Bestemor") && html.contains("God påske"));
 
     let req = Request::get(format!("{card}.pdf?storrelse=a4"))
         .header(header::COOKIE, &me)
@@ -1100,8 +1114,22 @@ async fn gift_card_print_design_and_mail(db: PgPool) {
     assert!(loc.ends_with("sendt=1"));
     assert_eq!(
         mail.0.lock().unwrap().last().unwrap(),
-        &("ola@example.no".to_string(), "kort til Mormor".to_string())
+        &(
+            "ola@example.no".to_string(),
+            "kort til Bestemor".to_string()
+        )
     );
+
+    // Once opened, the card is fixed.
+    sqlx::query("UPDATE gift SET status = 'opened', opened_at = 1")
+        .execute(&db)
+        .await
+        .unwrap();
+    let late = "recipient_label=Per&from_label=Ola&message=Nei&theme=jul&wrapping=kraft";
+    let (st, _, _) = form(&app, &card, Some(&me), late).await;
+    assert_eq!(st, StatusCode::OK, "the page again, with the reason");
+    let (_, html) = page(&app, &card, Some(&me)).await;
+    assert!(html.contains("Til Bestemor") && html.contains("fra Ola og Kari"));
 
     // The recipient page carries the same motif, served as SVG.
     let (st, svg) = page(&app, "/motiv/paske.svg", None).await;

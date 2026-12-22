@@ -75,7 +75,7 @@ pub fn router(
         .route("/app/gave/{id}/arkiver", axum::routing::post(archive))
         .route("/app/gave/{id}/slett", axum::routing::post(delete))
         .route("/app/innstillinger", get(settings).post(save_settings))
-        .route("/app/gave/{id}/kort", get(card).post(card_design))
+        .route("/app/gave/{id}/kort", get(card).post(card_edit))
         .route("/app/logg-ut", axum::routing::post(logout))
         .route("/app/slett-konto", axum::routing::post(delete_account))
         .route("/om", get(|| async { info_page("Slik virker det", ABOUT) }))
@@ -408,7 +408,7 @@ fn reason(e: &ApiError) -> Option<&'static str> {
         ApiError::Conflict("already joined") => "Du er allerede med i denne spleisen.",
         ApiError::Conflict("the spleis is closed") => "Spleisen er stengt.",
         ApiError::Conflict("the spleis is not opened yet") => "Vent til gaven er åpnet.",
-        ApiError::Conflict("gift is already opened") => "Gaven er åpnet, så designet ligger fast.",
+        ApiError::Conflict("gift is already opened") => "Gaven er åpnet, så kortet ligger fast.",
         ApiError::Conflict(_) => "Gaven er allerede sendt eller avbrutt.",
         ApiError::NotFound => "Fant ikke gaven.",
         ApiError::Unauthorized | ApiError::Locked(_) | ApiError::Db(_) => return None,
@@ -707,6 +707,10 @@ fn number(s: &str) -> Option<i64> {
     s.trim().replace([' ', '\u{a0}'], "").parse().ok()
 }
 
+fn greeting(s: &str) -> Option<&str> {
+    Some(s.trim()).filter(|m| !m.is_empty())
+}
+
 impl GiftForm {
     fn to_gift(&self) -> Result<NewGift, ApiError> {
         let spleis = (!self.spleis.is_empty())
@@ -725,7 +729,7 @@ impl GiftForm {
             recipient_label: self.recipient_label.clone(),
             from_label: self.from_label.clone(),
             amount_nok: number(&self.amount_nok).ok_or(ApiError::BadRequest("amount"))?,
-            message: Some(self.message.trim().to_string()).filter(|m| !m.is_empty()),
+            message: greeting(&self.message).map(str::to_string),
             theme: self.theme.clone(),
             wrapping: self.wrapping.clone(),
             unlock_at: None,
@@ -897,7 +901,8 @@ async fn gift(
     if g.status == "created" {
         if let Some(url) = &g.url {
             main += &format!(
-                "<a class=\"knapp\" href=\"/app/gave/{id}/kort\">Lag et gavekort å skrive ut</a>\
+                "<p class=\"midt\"><a href=\"/app/gave/{id}/kort#endre\">Endre navn, hilsen eller utseende</a></p>\
+                 <a class=\"knapp\" href=\"/app/gave/{id}/kort\">Lag et gavekort å skrive ut</a>\
                  <h2>QR-koden</h2><p>Eller skriv ut bare koden, eller send lenken.</p>\
                  <img class=\"qr\" src=\"/api/gifts/{id}/qr.svg\" alt=\"QR-kode til gaven\">\
                  <label class=\"del\">Lenke til {to}<input readonly value=\"{url}\"></label>",
@@ -1174,6 +1179,12 @@ struct CardQuery {
 #[derive(Deserialize, Default)]
 struct CardForm {
     #[serde(default)]
+    recipient_label: String,
+    #[serde(default)]
+    from_label: String,
+    #[serde(default)]
+    message: String,
+    #[serde(default)]
     theme: String,
     #[serde(default)]
     wrapping: String,
@@ -1190,8 +1201,8 @@ async fn card_gift(s: &AppState, dev: &Device, id: &str) -> ApiResult<(GiftView,
     Ok((g, url))
 }
 
-fn card_svg(g: &GiftView, url: &str, size: &str) -> String {
-    design::card_svg(&design::Card {
+fn print_card<'a>(g: &'a GiftView, url: &'a str, size: &'a str) -> design::Card<'a> {
+    design::Card {
         to: &g.recipient_label,
         from: &g.from_label,
         message: g.message.as_deref(),
@@ -1199,7 +1210,7 @@ fn card_svg(g: &GiftView, url: &str, size: &str) -> String {
         occasion: design::occasion(&g.theme).unwrap_or(&design::OCCASIONS[0]),
         paper: design::paper(&g.wrapping).unwrap_or(&design::PAPERS[0]),
         size,
-    })
+    }
 }
 
 async fn card(
@@ -1242,19 +1253,24 @@ async fn card_page(
         .collect();
     let design_form = if g.status == "created" {
         format!(
-            "<details><summary>Endre anledning og gavepapir</summary>\
-             <form class=\"skjema\" method=\"post\" action=\"/app/gave/{gid}/kort\">\
+            "<details><summary>Endre tekst, anledning og gavepapir</summary>\
+             <form id=\"endre\" class=\"skjema\" method=\"post\" action=\"/app/gave/{gid}/kort\">\
              <input type=\"hidden\" name=\"storrelse\" value=\"{z}\">\
+             <label>Til<input name=\"recipient_label\" required maxlength=\"60\" value=\"{to}\"></label>\
+             <label>Fra<input name=\"from_label\" required maxlength=\"60\" value=\"{from}\"></label>\
+             <label>Hilsen på kortet<textarea name=\"message\" maxlength=\"500\" rows=\"3\">{message}</textarea></label>\
              <fieldset><legend>Anledning</legend><div class=\"valg\">{themes}</div></fieldset>\
              <fieldset><legend>Gavepapir</legend><div class=\"valg prover\">{papers}</div></fieldset>\
-             <p class=\"hint\">Gjelder også når {to} åpner gaven.</p>\
-             <button class=\"knapp sekundar\">Vis kortet med disse valgene</button></form></details>",
+             <p class=\"hint\">Gjelder også når {to} åpner gaven. Har du alt skrevet ut kortet, virker QR-koden på det fortsatt.</p>\
+             <button class=\"knapp sekundar\">Lagre endringene</button></form></details>",
+            from = esc(&g.from_label),
+            message = esc(g.message.as_deref().unwrap_or("")),
             themes = choices("theme", &occasions(), &g.theme, ""),
             papers = choices("wrapping", &papers(), &g.wrapping, "papir-"),
             z = size.0,
         )
     } else {
-        "<p class=\"hint\">Gaven er åpnet, så designet ligger fast.</p>".to_string()
+        "<p class=\"hint\">Gaven er åpnet, så kortet ligger fast.</p>".to_string()
     };
     let mail = if dev.signed_in {
         format!(
@@ -1277,7 +1293,7 @@ async fn card_page(
          <a class=\"knapp\" id=\"pdf\" href=\"/app/gave/{gid}/kort.pdf?storrelse={z}\">Last ned PDF ({z_up})</a>\
          <p class=\"hint midt\">Åpne PDF-en for å skrive den ut eller dele den. Skriv ut i faktisk størrelse, ikke «tilpass siden».</p>\
          {mail}{design_form}",
-        svg = card_svg(&g, &url, size.0),
+        svg = design::card_svg(&print_card(&g, &url, size.0)),
         z = size.0,
         z_up = size.0.to_uppercase(),
     );
@@ -1289,17 +1305,29 @@ async fn card_page(
     ))
 }
 
-async fn card_design(
+async fn card_edit(
     State(s): State<AppState>,
     dev: Device,
     Path(id): Path<String>,
     Form(f): Form<CardForm>,
-) -> ApiResult<Redirect> {
-    api::set_design(&s, &dev, &id, &f.theme, &f.wrapping).await?;
+) -> ApiResult<Response> {
     let size = design::size(&f.storrelse).0;
-    Ok(Redirect::to(&format!(
-        "/app/gave/{id}/kort?storrelse={size}"
-    )))
+    let edit = api::CardEdit {
+        recipient_label: &f.recipient_label,
+        from_label: &f.from_label,
+        message: greeting(&f.message),
+        theme: &f.theme,
+        wrapping: &f.wrapping,
+    };
+    match api::edit_card(&s, &dev, &id, edit).await {
+        Ok(()) => {
+            Ok(Redirect::to(&format!("/app/gave/{id}/kort?storrelse={size}")).into_response())
+        }
+        Err(e) => match error_box(e) {
+            Ok(b) => card_page(&s, &dev, &id, size, &b).await,
+            Err(r) => Ok(r),
+        },
+    }
 }
 
 async fn card_pdf(
@@ -1309,10 +1337,11 @@ async fn card_pdf(
     Query(q): Query<CardQuery>,
 ) -> ApiResult<Response> {
     let (g, url) = card_gift(&s, &dev, &id).await?;
-    let pdf = design::card_pdf(&card_svg(&g, &url, design::size(&q.storrelse).0)).map_err(|e| {
-        tracing::error!(error = %e, "gift card PDF failed");
-        ApiError::Unavailable("could not make the PDF")
-    })?;
+    let pdf =
+        design::card_pdf(&print_card(&g, &url, design::size(&q.storrelse).0)).map_err(|e| {
+            tracing::error!(error = %e, "gift card PDF failed");
+            ApiError::Unavailable("could not make the PDF")
+        })?;
     Ok((
         [
             (header::CONTENT_TYPE, "application/pdf"),
@@ -1339,7 +1368,7 @@ async fn card_mail(
     let result = async {
         let email = login::own_address(&s, &dev, &f.email).await?;
         let (g, url) = card_gift(&s, &dev, &id).await?;
-        let pdf = design::card_pdf(&card_svg(&g, &url, size))
+        let pdf = design::card_pdf(&print_card(&g, &url, size))
             .map_err(|_| ApiError::Unavailable("could not make the PDF"))?;
         s.mailer
             .send_card(&email, &g.recipient_label, pdf)

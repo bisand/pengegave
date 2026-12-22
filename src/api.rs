@@ -173,6 +173,13 @@ fn check_label<'a>(s: &'a str, err: &'static str) -> ApiResult<&'a str> {
     Ok(s)
 }
 
+fn check_message(m: Option<&str>) -> ApiResult<()> {
+    if m.is_some_and(|m| m.chars().count() > MAX_MESSAGE) {
+        return Err(ApiError::BadRequest("message is too long"));
+    }
+    Ok(())
+}
+
 fn check_amount(amount: i64, min: Option<i64>, max: Option<i64>) -> ApiResult<()> {
     if !(min.unwrap_or(1)..=max.unwrap_or(MAX_NOK)).contains(&amount) {
         return Err(ApiError::BadRequest(
@@ -427,12 +434,7 @@ pub async fn create(s: &AppState, dev: &Device, g: NewGift) -> ApiResult<GiftVie
         "recipient_label must be 1-60 characters",
     )?;
     let from = check_label(&g.from_label, "from_label must be 1-60 characters")?;
-    if g.message
-        .as_deref()
-        .is_some_and(|m| m.chars().count() > MAX_MESSAGE)
-    {
-        return Err(ApiError::BadRequest("message is too long"));
-    }
+    check_message(g.message.as_deref())?;
     check_design(&g.theme, &g.wrapping)?;
     let t = now();
     let (min, max, deadline) = match &g.spleis {
@@ -614,24 +616,36 @@ fn check_design(theme: &str, wrapping: &str) -> ApiResult<()> {
     Ok(())
 }
 
-/// Occasion and paper can change until the gift is opened, so a reprinted card and
-/// the unwrapping always match.
-pub async fn set_design(
-    s: &AppState,
-    dev: &Device,
-    id: &str,
-    theme: &str,
-    wrapping: &str,
-) -> ApiResult<()> {
-    check_design(theme, wrapping)?;
+/// What is written on the card and how it looks.
+pub struct CardEdit<'a> {
+    pub recipient_label: &'a str,
+    pub from_label: &'a str,
+    pub message: Option<&'a str>,
+    pub theme: &'a str,
+    pub wrapping: &'a str,
+}
+
+/// The card can change until the gift is opened, so a reprinted card and the unwrapping
+/// always match.
+pub async fn edit_card(s: &AppState, dev: &Device, id: &str, c: CardEdit<'_>) -> ApiResult<()> {
+    let to = check_label(c.recipient_label, "recipient_label must be 1-60 characters")?;
+    let from = check_label(c.from_label, "from_label must be 1-60 characters")?;
+    check_message(c.message)?;
+    check_design(c.theme, c.wrapping)?;
+    // One statement, so the gift and the organizer's name change together or not at all.
     let done = sqlx::query(
-        "UPDATE gift SET theme = $3, wrapping = $4 \
-         WHERE id = $1 AND account_id = $2 AND status = 'created'",
+        "WITH g AS (UPDATE gift SET recipient_label = $3, message = $4, theme = $5, wrapping = $6 \
+           WHERE id = $1 AND account_id = $2 AND status = 'created' RETURNING id) \
+         UPDATE contribution c SET from_label = $7 FROM g \
+         WHERE c.gift_id = g.id AND c.account_id = $2",
     )
     .bind(id)
     .bind(&dev.account_id)
-    .bind(theme)
-    .bind(wrapping)
+    .bind(to)
+    .bind(c.message)
+    .bind(c.theme)
+    .bind(c.wrapping)
+    .bind(from)
     .execute(&s.db)
     .await?;
     if done.rows_affected() == 0 {

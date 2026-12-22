@@ -36,6 +36,8 @@ tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 tower_governor = { version = "0.8", default-features = false, features = ["axum"] }
 governor = "0.10"
 svg2pdf = "0.13.0"
+ttf-parser = "0.25"  # the version usvg uses
+resvg = { version = "0.45", default-features = false, features = ["text"] }  # the version svg2pdf uses
 flate2 = "1"
 
 [dev-dependencies]

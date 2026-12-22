@@ -129,7 +129,10 @@ ink, nothing cut off), the gift's paper as the strip across the top, the occasio
 as the stamp, "Til" and the name left-aligned, the greeting in italics, then the QR code
 and the sender. The same serif everywhere (Fraunces Soft, OFL, embedded and served from
 `/fonts`). A new occasion is one line in
-`OCCASIONS` plus a motif function; the card PDF test renders every occasion × paper.
+`OCCASIONS` plus a motif function; the card PDF test renders every occasion × paper. A new paper is one entry in
+`PAPERS` plus its `.papir-*` rule in `src/page.rs`. The greeting keeps its line breaks, in
+at most four lines (five in a smaller size). On screen emojis are the device's own; in the
+PDF they are pictures drawn from Noto Color Emoji (OFL, embedded).
 
 ## Navigation
 
