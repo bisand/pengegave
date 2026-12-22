@@ -6,7 +6,9 @@ use std::{
     sync::{Arc, LazyLock},
 };
 
+use ct_codecs::{Base64, Encoder};
 use svg2pdf::usvg;
+use ttf_parser::Face;
 
 use crate::page::esc;
 
@@ -131,6 +133,9 @@ pub struct Paper {
     /// `<defs>` content defining `#papir`, or empty for a flat colour.
     defs: &'static str,
     fill: &'static str,
+    /// Flat colour below the pattern, so no white hairlines show between its tiles. The
+    /// tiles are taller than the strip where they can be, for the same reason.
+    base: &'static str,
 }
 
 /// Must match the `.papir-*` rules in page.rs (the CSS versions of the same papers).
@@ -141,6 +146,7 @@ pub const PAPERS: &[Paper] = &[
         band: "#f2c14e",
         defs: "",
         fill: "#c8102e",
+        base: "#c8102e",
     },
     Paper {
         key: "gull",
@@ -150,15 +156,17 @@ pub const PAPERS: &[Paper] = &[
                <stop offset=\"0\" stop-color=\"#f7d774\"/><stop offset=\".55\" stop-color=\"#c9962b\"/>\
                <stop offset=\"1\" stop-color=\"#f3d27a\"/></linearGradient>",
         fill: "url(#papir)",
+        base: "#c9962b",
     },
     Paper {
         key: "stripete",
         name: "Stripete",
         band: "#e63946",
-        defs: "<pattern id=\"papir\" width=\"7\" height=\"7\" patternUnits=\"userSpaceOnUse\" \
-               patternTransform=\"rotate(45)\"><rect width=\"7\" height=\"7\" fill=\"#f5f5f5\"/>\
-               <rect width=\"3.5\" height=\"7\" fill=\"#1d4e89\"/></pattern>",
+        defs: "<pattern id=\"papir\" y=\"-100\" width=\"7\" height=\"200\" patternUnits=\"userSpaceOnUse\" \
+               patternTransform=\"rotate(45)\"><rect width=\"7\" height=\"200\" fill=\"#f5f5f5\"/>\
+               <rect width=\"3.5\" height=\"200\" fill=\"#1d4e89\"/></pattern>",
         fill: "url(#papir)",
+        base: "#f5f5f5",
     },
     Paper {
         key: "prikkete",
@@ -168,6 +176,7 @@ pub const PAPERS: &[Paper] = &[
                <rect width=\"5.5\" height=\"5.5\" fill=\"#e85d9e\"/>\
                <circle cx=\"2.75\" cy=\"2.75\" r=\".8\" fill=\"#fff\"/></pattern>",
         fill: "url(#papir)",
+        base: "#e85d9e",
     },
     Paper {
         key: "kraft",
@@ -175,6 +184,72 @@ pub const PAPERS: &[Paper] = &[
         band: "#efe6d2",
         defs: "",
         fill: "#b08454",
+        base: "#b08454",
+    },
+    Paper {
+        key: "gronn",
+        name: "Grønn",
+        band: "#f2c14e",
+        defs: "",
+        fill: "#1b5e3b",
+        base: "#1b5e3b",
+    },
+    Paper {
+        key: "solv",
+        name: "Sølv",
+        band: "#1d3557",
+        defs: "<linearGradient id=\"papir\" x1=\"0\" y1=\"0\" x2=\"1\" y2=\"1\">\
+               <stop offset=\"0\" stop-color=\"#eceff3\"/><stop offset=\".55\" stop-color=\"#9aa3ae\"/>\
+               <stop offset=\"1\" stop-color=\"#e3e7ec\"/></linearGradient>",
+        fill: "url(#papir)",
+        base: "#9aa3ae",
+    },
+    Paper {
+        key: "sno",
+        name: "Snødryss",
+        band: "#e63946",
+        defs: "<pattern id=\"papir\" width=\"6\" height=\"6\" patternUnits=\"userSpaceOnUse\">\
+               <rect x=\"0\" y=\"0\" width=\"6\" height=\"6\" fill=\"#1f3f6b\"/>\
+               <circle cx=\"1.5\" cy=\"1.5\" r=\"0.7\" fill=\"#fff\"/><circle cx=\"4.5\" cy=\"4.5\" r=\"0.4\" fill=\"#fff\"/></pattern>",
+        fill: "url(#papir)",
+        base: "#1f3f6b",
+    },
+    Paper {
+        key: "skotsk",
+        name: "Skotskrutet",
+        band: "#f2c14e",
+        defs: "<pattern id=\"papir\" y=\"7\" width=\"7\" height=\"10\" patternUnits=\"userSpaceOnUse\">\
+               <rect x=\"0\" y=\"0\" width=\"7\" height=\"10\" fill=\"#b3202c\"/>\
+               <rect x=\"2.25\" y=\"0\" width=\"2.5\" height=\"10\" fill=\"#0f3d2e\" fill-opacity=\".8\"/>\
+               <rect x=\"0\" y=\"3.25\" width=\"7\" height=\"2.5\" fill=\"#0f3d2e\" fill-opacity=\".8\"/>\
+               <rect x=\"3.4\" y=\"0\" width=\"0.2\" height=\"10\" fill=\"#f2c14e\"/><rect x=\"0\" y=\"4.4\" width=\"7\" height=\"0.2\" fill=\"#f2c14e\"/></pattern>",
+        fill: "url(#papir)",
+        base: "#b3202c",
+    },
+    Paper {
+        key: "rutete",
+        name: "Rutete",
+        band: "#e85d9e",
+        defs: "<pattern id=\"papir\" width=\"4\" height=\"4\" patternUnits=\"userSpaceOnUse\">\
+               <rect x=\"0\" y=\"0\" width=\"4\" height=\"4\" fill=\"#fff\"/>\
+               <rect x=\"0\" y=\"0\" width=\"2\" height=\"4\" fill=\"#2f8f83\" fill-opacity=\".5\"/>\
+               <rect x=\"0\" y=\"0\" width=\"4\" height=\"2\" fill=\"#2f8f83\" fill-opacity=\".5\"/></pattern>",
+        fill: "url(#papir)",
+        base: "#fff",
+    },
+    Paper {
+        key: "regnbue",
+        name: "Regnbue",
+        band: "#ffffff",
+        defs: "<pattern id=\"papir\" y=\"-100\" width=\"12\" height=\"200\" patternUnits=\"userSpaceOnUse\" patternTransform=\"rotate(45)\">\
+               <rect x=\"0\" y=\"0\" width=\"2\" height=\"200\" fill=\"#e63946\"/>\
+               <rect x=\"2\" y=\"0\" width=\"2\" height=\"200\" fill=\"#f4a261\"/>\
+               <rect x=\"4\" y=\"0\" width=\"2\" height=\"200\" fill=\"#ffd166\"/>\
+               <rect x=\"6\" y=\"0\" width=\"2\" height=\"200\" fill=\"#52b788\"/>\
+               <rect x=\"8\" y=\"0\" width=\"2\" height=\"200\" fill=\"#3a86c8\"/>\
+               <rect x=\"10\" y=\"0\" width=\"2\" height=\"200\" fill=\"#8e5bb5\"/></pattern>",
+        fill: "url(#papir)",
+        base: "#e63946",
     },
 ];
 
@@ -381,6 +456,8 @@ pub fn theme_css() -> String {
     css
 }
 
+const FAMILY: &str = "'Fraunces 72pt Soft', serif";
+
 pub struct Card<'a> {
     pub to: &'a str,
     pub from: &'a str,
@@ -397,18 +474,24 @@ pub struct Card<'a> {
 /// across the top, the occasion's motif as the stamp. The sheet itself stays white, with
 /// a margin every home printer can keep, so it costs little ink and nothing is cut off.
 pub fn card_svg(c: &Card) -> String {
+    draw(c, false)
+}
+
+fn draw(c: &Card, pdf: bool) -> String {
     const INK: &str = "#1a1230";
     const MUTED: &str = "#5d5870";
+    const ITALIC: &str = "font-style=\"italic\"";
     let (_, _, w, h) = size(c.size);
     let o = c.occasion;
     let p = c.paper;
     let mut s = format!(
         "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"{w}mm\" height=\"{h}mm\" \
-         viewBox=\"0 0 105 148.5\" font-family=\"'Fraunces 72pt Soft', serif\" role=\"img\" \
+         viewBox=\"0 0 105 148.5\" font-family=\"{FAMILY}\" role=\"img\" \
          aria-label=\"Gavekort til {to}\"><defs>{defs}\
          <clipPath id=\"kort\"><rect x=\"7\" y=\"7\" width=\"91\" height=\"134.5\" rx=\"3\"/></clipPath></defs>\
          <rect width=\"105\" height=\"148.5\" fill=\"#fff\"/>\
          <g clip-path=\"url(#kort)\"><rect x=\"7\" y=\"7\" width=\"91\" height=\"134.5\" fill=\"#fffdf8\"/>\
+         <rect x=\"7\" y=\"7\" width=\"91\" height=\"9\" fill=\"{base}\"/>\
          <rect x=\"7\" y=\"7\" width=\"91\" height=\"9\" fill=\"{fill}\"/></g>\
          <rect x=\"7\" y=\"7\" width=\"91\" height=\"134.5\" rx=\"3\" fill=\"none\" stroke=\"{INK}\" stroke-opacity=\".28\" stroke-width=\".3\"/>\
          <rect x=\"72\" y=\"23\" width=\"19\" height=\"22\" rx=\"1\" fill=\"{bg}\"/>\
@@ -417,44 +500,189 @@ pub fn card_svg(c: &Card) -> String {
          <text x=\"14\" y=\"29\" font-size=\"4.2\" fill=\"{MUTED}\">Til</text>",
         to = esc(c.to),
         defs = p.defs,
+        base = p.base,
         fill = p.fill,
         bg = o.bg,
         motif = (o.motif)(o.accent, o.fg),
     );
     // The name beside the stamp: two lines at most, smaller when it is long.
     let name = wrap(c.to, 14, 2);
-    let (pt, lead) = if name.len() > 1 || c.to.chars().count() > 10 {
+    let (pt, lead) = if name.len() > 1 || cols(c.to) > 10 {
         (7.0, 8.2)
     } else {
         (10.0, 10.0)
     };
     let mut y: f32 = 29.0;
-    for line in &name {
+    let ty = Type {
+        size: pt,
+        style: "font-weight=\"600\"",
+        fill: INK,
+    };
+    for l in &name {
         y += lead;
-        let _ = write!(
-            s,
-            "<text x=\"14\" y=\"{y}\" font-size=\"{pt}\" font-weight=\"600\" fill=\"{INK}\">{l}</text>",
-            l = esc(line),
-        );
+        s += &line(l, 14.0, y, false, &ty, pdf);
     }
     y = y.max(47.0) + 9.0;
-    for line in wrap(c.message.unwrap_or(""), 40, 3) {
-        let _ = write!(
-            s,
-            "<text x=\"14\" y=\"{y}\" font-size=\"4.4\" font-style=\"italic\" fill=\"{INK}\">{l}</text>",
-            l = esc(&line),
-        );
-        y += 5.6;
+    // Room for four lines above the QR code, or five in a smaller size.
+    let message = c.message.unwrap_or("");
+    let (pt, lead, lines) = match wrap(message, 42, 5) {
+        l if l.len() <= 4 => (4.4, 5.6, l),
+        _ => (3.5, 4.5, wrap(message, 52, 5)),
+    };
+    let ty = Type {
+        size: pt,
+        style: ITALIC,
+        fill: INK,
+    };
+    for l in &lines {
+        s += &line(l, 14.0, y, false, &ty, pdf);
+        y += lead;
     }
     let _ = write!(
         s,
         "<rect x=\"30.5\" y=\"80\" width=\"44\" height=\"44\" rx=\"2\" fill=\"#fff\" stroke=\"{INK}\" stroke-opacity=\".28\" stroke-width=\".3\"/>{qr}\
          <text x=\"52.5\" y=\"130.5\" text-anchor=\"middle\" font-size=\"3.8\" font-weight=\"600\" fill=\"{INK}\">Skann koden for å åpne gaven</text>\
-         <text x=\"52.5\" y=\"136.5\" text-anchor=\"middle\" font-size=\"4.4\" font-style=\"italic\" fill=\"{MUTED}\">fra {from}</text></svg>",
+         {from}</svg>",
         qr = qr_path(c.url, 34.5, 84.0, 36.0),
-        from = esc(c.from),
+        from = line(
+            &format!("fra {}", c.from),
+            52.5,
+            136.5,
+            true,
+            &Type {
+                size: 4.4,
+                style: ITALIC,
+                fill: MUTED,
+            },
+            pdf,
+        ),
     );
     s
+}
+
+/// Splits text into runs: (emoji, text). An emoji is what only the emoji font has.
+fn runs(s: &str) -> Vec<(bool, String)> {
+    static FACES: LazyLock<[Face; 2]> = LazyLock::new(|| {
+        [FONT_REGULAR, FONT_EMOJI].map(|f| Face::parse(f, 0).expect("an embedded font"))
+    });
+    let has = |i: usize, c| FACES[i].glyph_index(c).is_some();
+    let mut runs: Vec<(bool, String)> = Vec::new();
+    let mut chars = s.chars().peekable();
+    while let Some(c) = chars.next() {
+        let emoji = if joins(c) {
+            runs.last().is_some_and(|r| r.0)
+        } else {
+            matches!(chars.peek(), Some('\u{fe0f}' | '\u{20e3}')) || (has(1, c) && !has(0, c))
+        };
+        match runs.last_mut() {
+            Some(r) if r.0 == emoji => r.1.push(c),
+            _ => runs.push((emoji, c.into())),
+        }
+    }
+    runs
+}
+
+/// Joiner, variation selectors, keycap and flag tags: part of the emoji before them.
+fn joins(c: char) -> bool {
+    matches!(
+        c,
+        '\u{200d}' | '\u{fe0e}' | '\u{fe0f}' | '\u{20e3}' | '\u{e0020}'..='\u{e007f}'
+    )
+}
+
+/// Roughly how many letters wide the text is: an emoji takes the room of three.
+fn cols(s: &str) -> usize {
+    let len = |(emoji, t): (bool, String)| {
+        t.chars().filter(|c| !joins(*c)).count() * if emoji { 3 } else { 1 }
+    };
+    runs(s).into_iter().map(len).sum()
+}
+
+/// How a line of text on the card looks, besides its colour.
+struct Type {
+    size: f32,
+    style: &'static str,
+    fill: &'static str,
+}
+
+/// One line of text at (x, y), or centred on x.
+///
+/// For the PDF, emojis become pictures between the pieces of text: usvg gives up on ❤️ and
+/// 👨‍👩‍👧 (several characters, one glyph) in a line of letters, and svg2pdf has no colour glyphs.
+fn line(text: &str, x: f32, y: f32, middle: bool, ty: &Type, pdf: bool) -> String {
+    let attrs = format!(
+        "font-size=\"{}\" {} fill=\"{}\"",
+        ty.size, ty.style, ty.fill
+    );
+    let runs = runs(text);
+    if !pdf || !runs.iter().any(|r| r.0) {
+        let anchor = if middle {
+            " text-anchor=\"middle\""
+        } else {
+            ""
+        };
+        let t = esc(text);
+        return format!("<text x=\"{x}\" y=\"{y}\"{anchor} {attrs}>{t}</text>");
+    }
+    let put = |x: f32, y: f32, t: &str| {
+        let t = esc(t);
+        format!("<text xml:space=\"preserve\" x=\"{x}\" y=\"{y}\" {attrs}>{t}</text>")
+    };
+    // Every piece, drawn from x = 0, with how far it moves the next one.
+    let (mut out, mut at) = (String::new(), 0.0);
+    for (emoji, t) in &runs {
+        let (piece, w) = if *emoji {
+            picture(t, ty.size)
+        } else {
+            let w = tree(FAMILY, 1.0, 1.0, &put(0.0, 0.0, t)).map_or(0.0, |t| advance(&t));
+            (put(0.0, 0.0, t), w)
+        };
+        let _ = write!(out, "<g transform=\"translate({at} 0)\">{piece}</g>");
+        at += w;
+    }
+    let x = if middle { x - at / 2.0 } else { x };
+    format!("<g transform=\"translate({x} {y})\">{out}</g>")
+}
+
+/// Emojis as an `<image>` on the baseline at x = 0, and how wide they are.
+fn picture(emojis: &str, size: f32) -> (String, f32) {
+    // 600 dpi on an A6 card, 300 on A4.
+    const PX_PER_MM: f32 = 24.0;
+    let (up, h) = (size * 1.05, size * 1.4);
+    let text = format!("<text y=\"{up}\" font-size=\"{size}\">{emojis}</text>");
+    let draw = || {
+        let tree = tree("Noto Color Emoji", 100.0, h, &text)?;
+        let w = advance(&tree);
+        // The card is 91 mm wide; nothing past that is seen, so the picture stays small.
+        let px = |mm: f32| (mm.min(100.0) * PX_PER_MM).ceil() as u32;
+        let mut map = resvg::tiny_skia::Pixmap::new(px(w), px(h))?;
+        let scale = usvg::Transform::from_scale(PX_PER_MM, PX_PER_MM);
+        resvg::render(&tree, scale, &mut map.as_mut());
+        let png = Base64::encode_to_string(map.encode_png().ok()?).ok()?;
+        let image = format!(
+            "<image y=\"-{up}\" width=\"{}\" height=\"{}\" href=\"data:image/png;base64,{png}\"/>",
+            map.width() as f32 / PX_PER_MM,
+            map.height() as f32 / PX_PER_MM,
+        );
+        Some((image, w))
+    };
+    draw().unwrap_or_default()
+}
+
+fn tree(family: &str, w: f32, h: f32, body: &str) -> Option<usvg::Tree> {
+    let svg = format!(
+        "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"{w}\" height=\"{h}\" \
+         font-family=\"{family}\">{body}</svg>"
+    );
+    usvg::Tree::from_str(&svg, &options()).ok()
+}
+
+/// How far the tree's one line of text reaches.
+fn advance(t: &usvg::Tree) -> f32 {
+    match t.root().children().first() {
+        Some(usvg::Node::Text(t)) => t.bounding_box().width(),
+        _ => 0.0,
+    }
 }
 
 /// The QR code as one path, `size` mm square at (x, y).
@@ -476,20 +704,29 @@ fn qr_path(url: &str, x: f32, y: f32, size: f32) -> String {
     )
 }
 
-/// Greedy word wrap to `width` characters, at most `lines` lines (the last one gets "…").
-/// Wraps to at most `lines` lines, as evenly as the line count allows (no lone last word).
+/// Wraps to at most `lines` lines (the last one gets "…"). Keeps the text's own line breaks
+/// and evens out each paragraph (no lone last word).
 fn wrap(text: &str, width: usize, lines: usize) -> Vec<String> {
-    let mut out = greedy(text, width);
-    if out.len() > 1 && out.len() <= lines {
-        let mut w = width;
-        while w > 1 && greedy(text, w - 1).len() == out.len() {
-            w -= 1;
-        }
-        out = greedy(text, w);
-    }
+    let mut out: Vec<String> = text.lines().flat_map(|p| paragraph(p, width)).collect();
     if out.len() > lines {
         out.truncate(lines);
         out[lines - 1].push('…');
+    }
+    out
+}
+
+fn paragraph(text: &str, width: usize) -> Vec<String> {
+    let mut out = greedy(text, width);
+    let n = out.len();
+    for w in (1..width).rev() {
+        let tighter = greedy(text, w);
+        if n < 2 || tighter.len() > n {
+            break;
+        }
+        out = tighter;
+    }
+    if out.is_empty() {
+        out.push(String::new()); // a blank line
     }
     out
 }
@@ -498,7 +735,7 @@ fn greedy(text: &str, width: usize) -> Vec<String> {
     let mut out: Vec<String> = Vec::new();
     for word in text.split_whitespace() {
         match out.last_mut() {
-            Some(l) if l.chars().count() + 1 + word.chars().count() <= width => {
+            Some(l) if cols(l) + 1 + cols(word) <= width => {
                 l.push(' ');
                 l.push_str(word);
             }
@@ -512,24 +749,31 @@ pub const FONT_REGULAR: &[u8] = include_bytes!("../static/fonts/Fraunces72ptSoft
 pub const FONT_ITALIC: &[u8] = include_bytes!("../static/fonts/Fraunces72ptSoft-Italic.otf");
 pub const FONT_SEMIBOLD: &[u8] = include_bytes!("../static/fonts/Fraunces72ptSoft-SemiBold.otf");
 
+/// Colour emoji for names and greetings on the PDF: Fraunces has none (OFL, Noto-LICENSE.txt).
+const FONT_EMOJI: &[u8] = include_bytes!("../static/fonts/Noto-COLRv1.ttf");
+
 static FONTS: LazyLock<Arc<usvg::fontdb::Database>> = LazyLock::new(|| {
     let mut db = usvg::fontdb::Database::new();
-    for f in [FONT_REGULAR, FONT_ITALIC, FONT_SEMIBOLD] {
-        db.load_font_data(f.to_vec());
+    for f in [FONT_REGULAR, FONT_ITALIC, FONT_SEMIBOLD, FONT_EMOJI] {
+        db.load_font_source(usvg::fontdb::Source::Binary(Arc::new(f)));
     }
     Arc::new(db)
 });
 
-pub fn card_pdf(svg: &str) -> Result<Vec<u8>, String> {
-    let opt = usvg::Options {
+fn options() -> usvg::Options<'static> {
+    usvg::Options {
         fontdb: FONTS.clone(),
+        // Millimetres become PDF points here. svg2pdf's own dpi option does not reach
+        // gradients and patterns: they came out a third too big, gold as one flat colour.
+        dpi: 72.0,
         ..Default::default()
-    };
-    let tree = usvg::Tree::from_str(svg, &opt).map_err(|e| e.to_string())?;
-    // usvg measures the SVG's millimetres in CSS px (96/in); at the default 72 dpi the
-    // page came out a third too big and "A6" printed as 14 × 20 cm.
-    let page = svg2pdf::PageOptions { dpi: 96.0 };
-    let pdf = svg2pdf::to_pdf(&tree, Default::default(), page).map_err(|e| e.to_string())?;
+    }
+}
+
+pub fn card_pdf(c: &Card) -> Result<Vec<u8>, String> {
+    let tree = usvg::Tree::from_str(&draw(c, true), &options()).map_err(|e| e.to_string())?;
+    let pdf = svg2pdf::to_pdf(&tree, Default::default(), Default::default())
+        .map_err(|e| e.to_string())?;
     Ok(print_actual_size(pdf))
 }
 
@@ -753,6 +997,11 @@ mod tests {
             ["God jul og godt nytt", "år! Kjøp deg noe fint."]
         );
         assert_eq!(wrap("a b c d", 1, 2), ["a", "b…"]);
+        assert_eq!(
+            wrap("Kjære Ola!\r\n\r\nGod jul", 40, 4),
+            ["Kjære Ola!", "", "God jul"]
+        );
+        assert_eq!(wrap("🎉 🎉 🎉", 7, 3), ["🎉 🎉", "🎉"]);
         assert!(wrap("", 10, 3).is_empty());
     }
 
@@ -760,7 +1009,7 @@ mod tests {
     fn every_card_renders_to_pdf() {
         for o in OCCASIONS {
             for p in PAPERS {
-                let svg = card_svg(&Card {
+                let card = Card {
                     to: "Mormor & Ola <3",
                     from: "Kari",
                     message: Some("God jul! Kjøp deg noe fint, æøå."),
@@ -768,13 +1017,13 @@ mod tests {
                     occasion: o,
                     paper: p,
                     size: "a6",
-                });
-                let pdf = card_pdf(&svg).unwrap_or_else(|e| panic!("{} {}: {e}", o.key, p.key));
+                };
+                let pdf = card_pdf(&card).unwrap_or_else(|e| panic!("{} {}: {e}", o.key, p.key));
                 assert!(pdf.starts_with(b"%PDF"));
                 // A6 is 105 × 148 mm = 297.6 × 419.5 pt, and it prints at that size.
                 let text = String::from_utf8_lossy(&pdf);
                 assert!(
-                    text.contains("/MediaBox [0 0 297.63782 419.5276]"),
+                    text.contains("/MediaBox [0 0 297.6378 419.52756]"),
                     "{}",
                     o.key
                 );
@@ -788,6 +1037,53 @@ mod tests {
                 );
             }
         }
+    }
+
+    #[test]
+    fn emojis_become_pictures_between_the_text() {
+        let card = Card {
+            to: "Phillip 🎅🏽",
+            from: "Pappa 👨‍👩‍👧",
+            message: Some("God Jul 🎉 Vi er glad i deg!! ❤️\n1️⃣ 🇳🇴"),
+            url: "https://pengegave.eu/g/abc",
+            occasion: &OCCASIONS[0],
+            paper: &PAPERS[0],
+            size: "a6",
+        };
+        let svg = draw(&card, true);
+        assert_eq!(svg.matches("<image ").count(), 6);
+        fn letters(g: &usvg::Group, out: &mut String) {
+            for n in g.children() {
+                match n {
+                    usvg::Node::Group(g) => letters(g, out),
+                    usvg::Node::Text(t) => {
+                        for g in t.layouted().iter().flat_map(|s| &s.positioned_glyphs) {
+                            assert_ne!(g.id.0, 0, "no glyph for {:?}", g.text);
+                            *out += &g.text;
+                        }
+                    }
+                    _ => {}
+                }
+            }
+        }
+        let mut text = String::new();
+        letters(
+            usvg::Tree::from_str(&svg, &options()).unwrap().root(),
+            &mut text,
+        );
+        for t in ["Phillip ", "God Jul ", " Vi er glad i deg!! ", "fra Pappa "] {
+            assert!(text.contains(t), "{t:?} in {text:?}");
+        }
+        assert!(!draw(&card, false).contains("<image"));
+
+        // One picture spans the skin tone, the joiners, the keycap and the flag.
+        for one in ["🎅🏽", "👨‍👩‍👧", "❤️", "1️⃣", "🇳🇴"] {
+            let (image, w) = picture(one, 10.0);
+            assert!(image.contains("data:image/png"), "{one}");
+            assert!((10.0..14.0).contains(&w), "{one} is {w} wide");
+        }
+        // Longer than the card: cut, not a huge picture.
+        assert!(picture(&"🎉".repeat(500), 4.4).0.len() < 2_000_000);
     }
 
     #[test]

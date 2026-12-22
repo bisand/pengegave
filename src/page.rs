@@ -562,6 +562,12 @@ a:focus-visible,button:focus-visible,input:focus-visible,textarea:focus-visible,
 .papir-stripete{--papir:repeating-linear-gradient(45deg,#1d4e89 0 14px,#f5f5f5 14px 28px);--band:#e63946}
 .papir-prikkete{--papir:radial-gradient(circle,#fff 3px,transparent 4px) 0 0/22px 22px,#e85d9e;--band:#ffe066}
 .papir-kraft{--papir:#b08454;--band:#efe6d2}
+.papir-gronn{--papir:#1b5e3b;--band:#f2c14e}
+.papir-solv{--papir:linear-gradient(135deg,#eceff3,#9aa3ae 55%,#e3e7ec);--band:#1d3557}
+.papir-sno{--papir:radial-gradient(circle at 25% 25%,#fff 2.5px,transparent 3.2px) 0 0/22px 22px,radial-gradient(circle at 75% 75%,#fff 1.4px,transparent 2px) 0 0/22px 22px,#1f3f6b;--band:#e63946}
+.papir-skotsk{--papir:linear-gradient(90deg,transparent 9px,#0f3d2ecc 9px 13.5px,#f2c14e 13.5px 14.5px,#0f3d2ecc 14.5px 19px,transparent 19px) 0 0/28px 28px,linear-gradient(transparent 9px,#0f3d2ecc 9px 13.5px,#f2c14e 13.5px 14.5px,#0f3d2ecc 14.5px 19px,transparent 19px) 0 0/28px 28px,#b3202c;--band:#f2c14e}
+.papir-rutete{--papir:linear-gradient(90deg,#2f8f8380 50%,transparent 50%) 0 0/16px 16px,linear-gradient(#2f8f8380 50%,transparent 50%) 0 0/16px 16px,#fff;--band:#e85d9e}
+.papir-regnbue{--papir:repeating-linear-gradient(135deg,#e63946 0px 8px,#f4a261 8px 16px,#ffd166 16px 24px,#52b788 24px 32px,#3a86c8 32px 40px,#8e5bb5 40px 48px);--band:#fff}
 
 /* the present: paper, one ribbon, a bow, soft shading and a shadow on the floor */
 .scene{position:relative;height:300px;display:flex;align-items:flex-end;justify-content:center}
@@ -851,6 +857,14 @@ main>.motiv{width:48px;height:48px}
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn every_paper_has_a_css_version() {
+        for p in crate::design::PAPERS {
+            let rule = format!(".papir-{}{{--papir:", p.key);
+            assert!(BASE_CSS.contains(&rule), "{}", p.key);
+        }
+    }
 
     #[test]
     fn escapes_html() {
