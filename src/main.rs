@@ -1,7 +1,7 @@
 use std::sync::Arc;
 
 use pengegave::{
-    AppState, app, auto_archive,
+    AppState, admin, app, auto_archive,
     mail::Postbud,
     migrate,
     notify::{ApnsNotifier, DynNotifier, FcmNotifier, Push, WebPushNotifier},
@@ -112,20 +112,52 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         }
     });
 
+    if let Ok(addr) = std::env::var("ADMIN_ADDR") {
+        // A mistake in the admin setup must never stop gifts from being opened.
+        if let Err(e) = admin_pages(state.clone(), &addr).await {
+            tracing::error!(error = %e, "no admin pages");
+        }
+    }
+
     let listener = tokio::net::TcpListener::bind(&addr).await?;
     tracing::info!("listening on {addr}");
     axum::serve(
         listener,
         app(state).into_make_service_with_connect_info::<std::net::SocketAddr>(),
     )
-    .with_graceful_shutdown(async move {
-        let mut term = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate())
-            .expect("SIGTERM handler");
-        tokio::select! {
-            _ = tokio::signal::ctrl_c() => {}
-            _ = term.recv() => {}
-        }
-    })
+    .with_graceful_shutdown(stopped())
     .await?;
     Ok(())
+}
+
+/// The admin pages get a listener of their own, so the public one has no route to them.
+async fn admin_pages(state: AppState, addr: &str) -> Result<(), Box<dyn std::error::Error>> {
+    let users = std::env::var("ADMIN_TAILNET_USERS").ok();
+    let listener = tokio::net::TcpListener::bind(addr).await?;
+    if users.is_none() && !listener.local_addr()?.ip().is_loopback() {
+        return Err("ADMIN_TAILNET_USERS must name who may connect".into());
+    }
+    if let Ok(email) = std::env::var("ADMIN_EMAIL") {
+        admin::first_admin(&state, &email).await?;
+    }
+    tracing::info!("admin pages on {addr}");
+    let pages = admin::app(state, users.as_deref());
+    tokio::spawn(async move {
+        if let Err(e) = axum::serve(listener, pages)
+            .with_graceful_shutdown(stopped())
+            .await
+        {
+            tracing::error!(error = %e, "admin pages stopped");
+        }
+    });
+    Ok(())
+}
+
+async fn stopped() {
+    let mut term = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate())
+        .expect("SIGTERM handler");
+    tokio::select! {
+        _ = tokio::signal::ctrl_c() => {}
+        _ = term.recv() => {}
+    }
 }

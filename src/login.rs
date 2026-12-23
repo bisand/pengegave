@@ -13,8 +13,8 @@ use crate::{
     now, token,
 };
 
-const CODE_TTL: i64 = 15 * 60;
-const MAX_ATTEMPTS: i32 = 5;
+pub(crate) const CODE_TTL: i64 = 15 * 60;
+pub(crate) const MAX_ATTEMPTS: i32 = 5;
 /// One code per device per minute; requests per IP are limited in the router.
 /// Wrong guesses never block an address: each code is strong enough that guessing is
 /// hopeless (32^8 ≈ 10^12 codes and 5 tries each).
@@ -26,7 +26,7 @@ const MAILS_PER_HOUR: i64 = 10;
 const ALPHABET: &[u8; 32] = b"0123456789ABCDEFGHJKMNPQRSTVWXYZ";
 
 /// A fresh code, shown as "ABCD-EFGH".
-fn new_code() -> String {
+pub(crate) fn new_code() -> String {
     let c: String = (0..8)
         .map(|_| ALPHABET[(OsRng.next_u32() % 32) as usize] as char) // 32 divides 2^32: unbiased
         .collect();
@@ -35,7 +35,7 @@ fn new_code() -> String {
 
 /// What the user typed, in the form the code was hashed in: case, spaces and dashes
 /// ignored, and the letters people mistake for digits read as those digits.
-fn normalize_code(code: &str) -> String {
+pub(crate) fn normalize_code(code: &str) -> String {
     code.chars()
         .filter(char::is_ascii_alphanumeric)
         .map(|c| match c.to_ascii_uppercase() {
@@ -66,7 +66,7 @@ pub fn email_hash(key: &[u8], email: &str) -> String {
     hex::encode(mac.finalize().into_bytes())
 }
 
-fn code_hash(device_id: &str, code: &str) -> String {
+pub(crate) fn code_hash(device_id: &str, code: &str) -> String {
     token::hash_secret(&format!("{device_id}:{code}"))
 }
 
@@ -84,6 +84,29 @@ pub async fn own_address(s: &AppState, dev: &Device, email: &str) -> ApiResult<S
     Ok(email)
 }
 
+/// Counts one more code to the address `key` stands for, or refuses above the hourly cap.
+pub(crate) async fn count_mail(s: &AppState, key: &str) -> ApiResult<()> {
+    let t = now();
+    let mailed: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*) FROM login_mail WHERE email_hash = $1 AND sent_at > $2",
+    )
+    .bind(key)
+    .bind(t - 3600)
+    .fetch_one(&s.db)
+    .await?;
+    if mailed >= MAILS_PER_HOUR {
+        return Err(ApiError::TooMany(
+            "too many codes to this address, wait a while",
+        ));
+    }
+    sqlx::query("INSERT INTO login_mail (email_hash, sent_at) VALUES ($1, $2)")
+        .bind(key)
+        .bind(t)
+        .execute(&s.db)
+        .await?;
+    Ok(())
+}
+
 /// Mails a fresh code to `email` for this device.
 pub async fn start(s: &AppState, dev: &Device, email: &str) -> ApiResult<()> {
     let email = normalize(email).ok_or(ApiError::BadRequest("invalid email"))?;
@@ -99,23 +122,7 @@ pub async fn start(s: &AppState, dev: &Device, email: &str) -> ApiResult<()> {
     if mine {
         return Err(ApiError::TooMany("wait before asking for another code"));
     }
-    let mailed: i64 = sqlx::query_scalar(
-        "SELECT COUNT(*) FROM login_mail WHERE email_hash = $1 AND sent_at > $2",
-    )
-    .bind(&hash)
-    .bind(t - 3600)
-    .fetch_one(&s.db)
-    .await?;
-    if mailed >= MAILS_PER_HOUR {
-        return Err(ApiError::TooMany(
-            "too many codes to this address, wait a while",
-        ));
-    }
-    sqlx::query("INSERT INTO login_mail (email_hash, sent_at) VALUES ($1, $2)")
-        .bind(&hash)
-        .bind(t)
-        .execute(&s.db)
-        .await?;
+    count_mail(s, &hash).await?;
     let code = new_code();
     sqlx::query(
         "INSERT INTO login_code (device_id, email_hash, code_hash, attempts, created_at, expires_at) \

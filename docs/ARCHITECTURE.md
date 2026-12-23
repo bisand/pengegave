@@ -107,6 +107,26 @@ Bare arrangøren får mottakerens QR-kode, så ingen andre kan åpne gaven på m
 
 Varselet inneholder bare `gift_id`. Service workeren åpner `/app/gift/{id}`, og appen henter detaljene der.
 
+## Adminsidene
+
+`src/admin.rs` viser alle brukere og gaver og lar en administrator rette, avbryte og slette dem. Sidene har
+sin egen port (`ADMIN_ADDR`), er server-rendret og har ingen JavaScript; CSP-en tillater ingen skript.
+
+Fire låser, hver for seg:
+
+1. **Egen port.** Den offentlige appen har ingen rute til adminsidene, og den offentlige `Service` kjenner ikke porten.
+2. **Bare tailnettet.** `deploy/admin.yaml` lager en Tailscale-Ingress, og en NetworkPolicy slipper bare inn proxyen dens.
+3. **Kjent person.** Proxyen setter `Tailscale-User-Login` (og fjerner den fra klienter). Bare de som står i
+   `ADMIN_TAILNET_USERS`, slipper forbi; maskiner har ingen bruker og stoppes. Uten listen starter sidene bare på localhost.
+4. **Kode på e-post.** Bare en konto med `is_admin` får kode. Svaret er likt for alle adresser. Koden tåler fem forsøk, og økten varer
+   i 12 timer, eller 30 minutter uten bruk.
+
+- **Skjema:** Alt som endrer noe, krever `Sec-Fetch-Site: same-origin`. `SameSite` holder ikke alene, for andre maskiner i tailnettet er samme «site».
+- **Første administrator:** `ADMIN_EMAIL` blir administrator ved oppstart hvis det ikke finnes noen. Bare HMAC-en lagres. Flere legges til på brukersiden.
+- **Samme regler:** Endringer på gaver går gjennom funksjonene i `api.rs`, så status går bare framover. Lenken som åpner gaven, vises ikke.
+- **Logg:** Hver endring skrives til `admin_log` før den utføres, med id-er og tailnet-bruker, og slettes etter et år.
+- **Sperring av brukere finnes ikke:** en sperret giver får en ny anonym konto ved neste besøk.
+
 ## Status
 
 `created` → `opened` → `sent`, eller `created`/`opened` → `cancelled`. Overgangene er betingede `UPDATE ... WHERE status = $n`, så en dobbel skanning gir aldri to varsler. Å bli med i en spleis tar `FOR SHARE` på gaven, så ingen blir med i en gave som åpnes i samme øyeblikk. Andelen og gaven markeres som sendt i én transaksjon, og alt som endrer noe kjører ferdig selv om telefonen mister forbindelsen.
@@ -119,6 +139,7 @@ Varselet inneholder bare `gift_id`. Service workeren åpner `/app/gift/{id}`, og
 - **Enhetsnøkkel:** 256 bit, lagres i IndexedDB hos giveren og bare som SHA-256 på serveren.
 - **Rate limiting:** `tower-governor` per klient-IP. Gavesidene (`/g/*` og `/api/g/*`), innloggingssiden og sjekk av innloggingskode: 600 i støt, så 20 i sekundet, fordi mobilnett kan ha svært mange telefoner bak én adresse. Det som gjetter andre tokens, lager rader eller sender e-post (`/api/join/*`, `/app/join/*`, ny gave, kort): 60 i støt, så én i sekundet. Å be om innloggingskode har sin egen grense (se Innlogging). IP-en kommer fra `X-Forwarded-For`, som Traefik setter selv og ikke tar imot fra klienter; uten proxy foran kan den forfalskes. Telleren er per replika.
 - **Mottakersiden:** Streng CSP (`default-src 'none'`), alt brukerinnhold HTML-escapet, ingen skript.
+- **Innsyn:** Administratorer ser gaver med navn, hilsen og beløp (se Adminsidene). Det står i personvernerklæringen.
 - **Persondata:** Bare navn giverne skriver og meldingen. Avbrutte gaver slettes etter 30 dager, gaver som aldri ble sendt etter ett år (`purge_after`). Sendte gaver beholdes i arkivet til hver giver sletter sin del; gaven forsvinner med den siste. Hver replika kjører slettejobben én gang i timen; den sletter også utløpte innloggingskoder. Et push-abonnement som push-tjenesten melder borte (404/410), fjernes fra enheten. «Slett kontoen» i Innstillinger sletter kontoen, gavene den har laget (med alle andeler), andelene den har i andres gaver og alle enhetene; gaver den har mottatt, mister bare koblingen til kontoen. Personvernerklæringen står på `/personvern`, hjelp på `/hjelp`, forklaringen på `/om`.
 - **Navn:** «Vipps» brukes bare beskrivende, aldri i logo eller merkevare.
 
