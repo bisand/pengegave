@@ -28,6 +28,23 @@
         "127.0.0.1"
       ],
       "port": 4321
+    },
+    {
+      "name": "admin",
+      "runtimeExecutable": "cargo",
+      "runtimeArgs": [
+        "run",
+        "-q",
+        "--release"
+      ],
+      "env": {
+        "DATABASE_URL": "postgres://pengegave:pengegave@localhost:55433/pengegave",
+        "LISTEN_ADDR": "127.0.0.1:3000",
+        "ADMIN_ADDR": "127.0.0.1:3001",
+        "ADMIN_EMAIL": "sjef@example.no",
+        "BASE_URL": "http://localhost:3000"
+      },
+      "port": 3001
     }
   ]
 }

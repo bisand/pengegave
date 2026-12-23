@@ -8,6 +8,15 @@ use futures_util::future::BoxFuture;
 pub trait Mailer: Send + Sync {
     fn send_code<'a>(&'a self, to: &'a str, code: &'a str) -> BoxFuture<'a, Result<(), String>>;
 
+    /// The code for the admin pages. No link: it is typed in where it was asked for.
+    fn send_admin_code<'a>(
+        &'a self,
+        to: &'a str,
+        code: &'a str,
+    ) -> BoxFuture<'a, Result<(), String>> {
+        self.send_code(to, code)
+    }
+
     /// The printable gift card as a PDF attachment, to the giver themself.
     fn send_card<'a>(
         &'a self,
@@ -184,6 +193,33 @@ impl Mailer for Postbud {
                 link = code_link(&self.base_url, code),
             ),
             "html": code_html(&self.base_url, code),
+        })))
+    }
+
+    fn send_admin_code<'a>(
+        &'a self,
+        to: &'a str,
+        code: &'a str,
+    ) -> BoxFuture<'a, Result<(), String>> {
+        Box::pin(self.send(serde_json::json!({
+            "idempotency_key": uuid::Uuid::now_v7().to_string(),
+            "from": self.from,
+            "from_name": "Pengegave",
+            "to": to,
+            "subject": "Kode til Pengegave admin",
+            "text": format!(
+                "Koden din til adminsidene er {code}\n\nDen gjelder i 15 minutter.\n\n\
+                 Har du ikke bedt om den, prøver noen å logge inn som deg."
+            ),
+            "html": envelope(
+                "Kode til Pengegave admin",
+                &format!(
+                    "<p style=\"margin:0 0 4px;font-size:15px;color:#5d5870\">Koden din til adminsidene er</p>\
+                     <p style=\"margin:0 0 6px;font:700 34px/1.2 ui-monospace,Menlo,Consolas,monospace;letter-spacing:3px;color:#1a1230\">{code}</p>\
+                     <p style=\"margin:0;font-size:15px;color:#5d5870\">Den gjelder i 15 minutter.</p>"
+                ),
+                "Har du ikke bedt om koden, prøver noen å logge inn som deg.",
+            ),
         })))
     }
 

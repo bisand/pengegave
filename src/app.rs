@@ -37,7 +37,10 @@ tokio::task_local! {
 }
 
 /// Reads the look cookie once per request, for [`shell`] to use.
-async fn look_scope(req: axum::extract::Request, next: axum::middleware::Next) -> Response {
+pub(crate) async fn look_scope(
+    req: axum::extract::Request,
+    next: axum::middleware::Next,
+) -> Response {
     let look = req
         .headers()
         .get_all(header::COOKIE)
@@ -58,8 +61,20 @@ async fn look_scope(req: axum::extract::Request, next: axum::middleware::Next) -
     LOOK.scope(look, next.run(req)).await
 }
 
-fn look() -> &'static str {
+pub(crate) fn look() -> &'static str {
     LOOK.try_with(|l| *l).unwrap_or("auto")
+}
+
+/// Remembers the theme `key`; anything unknown goes back to following the phone.
+pub(crate) fn look_cookie(key: &str) -> String {
+    match design::theme(key) {
+        Some(t) => format!(
+            "{LOOK_COOKIE}={}; Path=/; Max-Age={}; SameSite=Lax",
+            t.key,
+            2 * 365 * DAY
+        ),
+        None => format!("{LOOK_COOKIE}=; Path=/; Max-Age=0; SameSite=Lax"),
+    }
 }
 
 pub fn router(
@@ -170,7 +185,7 @@ const GLUE: &[u8] = include_bytes!("../static/pkg/client.js");
 const WASM: &[u8] = include_bytes!("../static/pkg/client_bg.wasm");
 // The app icon (a banknote tied with a gold ribbon). The PNGs are copies of the iOS
 // app's icons in native/icons; replace all of them together.
-const ICON: &[u8] = include_bytes!("../static/ikon.svg");
+pub(crate) const ICON: &[u8] = include_bytes!("../static/ikon.svg");
 const FAVICON: &[u8] = include_bytes!("../static/favicon.ico");
 const ICON_180: &[u8] = include_bytes!("../static/ikon-180.png");
 const ICON_512: &[u8] = include_bytes!("../static/ikon-512.png");
@@ -179,7 +194,11 @@ const MANIFEST: &[u8] =
 "display":"standalone","background_color":"#f3efe6","theme_color":"#f3efe6","lang":"nb",
 "icons":[{"src":"/ikon.svg?v=4","sizes":"any","type":"image/svg+xml","purpose":"any"},\n{"src":"/ikon-512.png?v=4","sizes":"512x512","type":"image/png","purpose":"any maskable"}]}"##;
 
-async fn asset(kind: &'static str, cache: &'static str, body: &'static [u8]) -> Response {
+pub(crate) async fn asset(
+    kind: &'static str,
+    cache: &'static str,
+    body: &'static [u8],
+) -> Response {
     let cache = if cache == "no-cache" {
         "no-cache".to_string()
     } else {
@@ -255,6 +274,8 @@ telefonen din for varsler. Selve varselet inneholder bare et gavenummer, ingen n
 kontoen, men som ikke kan gjøres om til adressen. Innloggingskoden og gavekort du ber om på e-post, \
 sendes gjennom vår egen e-posttjeneste. E-posten og adressen slettes der etter 30 dager. \
 Adresser som ikke kan ta imot e-post, huskes bare som en kodet verdi.</li>\
+<li><strong>Innsyn hos oss.</strong> Noen få administratorer hos oss kan se og rette kontoer og gaver, også \
+hilsen og beløp, for å hjelpe deg og stoppe misbruk. Alt de endrer, blir loggført.</li>\
 <li><strong>Utseende.</strong> Velger du et fargetema, huskes valget i en informasjonskapsel.</li></ul>\
 <p>Den som åpner en gave, trenger ingen konto. Telefonen får en nøkkel som over, og gaven knyttes til den, \
 så du finner den igjen under Mottatt. Giverne ser bare at og når gaven ble åpnet, ikke hvem som åpnet den. \
@@ -385,7 +406,7 @@ fn waiting(g: &GiftView) -> bool {
 }
 
 /// A user-facing reason, or `None` for a server fault (answered with a 500).
-fn reason(e: &ApiError) -> Option<&'static str> {
+pub(crate) fn reason(e: &ApiError) -> Option<&'static str> {
     Some(match e {
         ApiError::BadRequest("amount_nok is outside the allowed range") => {
             "Beløpet er utenfor det som er tillatt."
@@ -409,6 +430,16 @@ fn reason(e: &ApiError) -> Option<&'static str> {
         ApiError::Conflict("the spleis is closed") => "Spleisen er stengt.",
         ApiError::Conflict("the spleis is not opened yet") => "Vent til gaven er åpnet.",
         ApiError::Conflict("gift is already opened") => "Gaven er åpnet, så kortet ligger fast.",
+        ApiError::Conflict("is an admin") => {
+            "Brukeren er administrator. Fjern administratortilgangen først."
+        }
+        ApiError::Conflict("yourself") => "Du kan ikke fjerne din egen administratortilgang.",
+        ApiError::Conflict("no address") => {
+            "Bare brukere som har logget inn med e-post, kan velges."
+        }
+        ApiError::Conflict("not removable") => {
+            "Bare andre enn arrangøren kan fjernes, og bare før gaven er åpnet."
+        }
         ApiError::Conflict(_) => "Gaven er allerede sendt eller avbrutt.",
         ApiError::NotFound => "Fant ikke gaven.",
         ApiError::Unauthorized | ApiError::Locked(_) | ApiError::Db(_) => return None,
@@ -791,11 +822,11 @@ fn or<'a>(s: &'a str, placeholder: &'a str) -> &'a str {
     if s.trim().is_empty() { placeholder } else { s }
 }
 
-fn occasions() -> Vec<(&'static str, &'static str)> {
+pub(crate) fn occasions() -> Vec<(&'static str, &'static str)> {
     design::OCCASIONS.iter().map(|o| (o.key, o.name)).collect()
 }
 
-fn papers() -> Vec<(&'static str, &'static str)> {
+pub(crate) fn papers() -> Vec<(&'static str, &'static str)> {
     design::PAPERS.iter().map(|p| (p.key, p.name)).collect()
 }
 
@@ -1151,16 +1182,8 @@ async fn save_settings(
         };
     }
     // Redirect, so the next page already wears the new look.
-    let look = design::theme(&f.utseende).map(|t| t.key);
-    let cookie = match look {
-        Some(l) => format!(
-            "{LOOK_COOKIE}={l}; Path=/; Max-Age={}; SameSite=Lax",
-            2 * 365 * DAY
-        ),
-        None => format!("{LOOK_COOKIE}=; Path=/; Max-Age=0; SameSite=Lax"),
-    };
     Ok((
-        [(header::SET_COOKIE, cookie)],
+        [(header::SET_COOKIE, look_cookie(&f.utseende))],
         Redirect::to("/app/innstillinger?lagret=1"),
     )
         .into_response())
@@ -1575,7 +1598,7 @@ async fn logout(State(s): State<AppState>, dev: Device) -> ApiResult<Redirect> {
 
 // shortcut: Oslo as UTC+1 all year, so summer deadlines end at 01:00 the next day.
 // Pull in a tz crate if that hour ever matters.
-const OSLO: i64 = 3600;
+pub(crate) const OSLO: i64 = 3600;
 
 /// "2026-12-24" -> the end of that day in Oslo, as unix seconds.
 fn end_of_day(s: &str) -> Option<i64> {
@@ -1603,7 +1626,7 @@ fn days_from_civil(y: i64, m: i64, d: i64) -> i64 {
     era * 146_097 + doe - 719_468
 }
 
-fn civil_from_days(z: i64) -> (i64, i64, i64) {
+pub(crate) fn civil_from_days(z: i64) -> (i64, i64, i64) {
     let z = z + 719_468;
     let era = z.div_euclid(146_097);
     let doe = z - era * 146_097;

@@ -2,6 +2,7 @@
 //!
 //! No money and no phone numbers pass through this service. See docs/ARCHITECTURE.md.
 
+pub mod admin;
 pub mod api;
 pub mod app;
 pub mod design;
@@ -112,7 +113,7 @@ pub fn app(state: AppState) -> Router {
 
 /// A request that changes something runs to its end even if the phone loses its connection:
 /// the server drops the handler then, which could open a gift without telling the giver.
-async fn finish_writes(
+pub(crate) async fn finish_writes(
     req: axum::extract::Request,
     next: axum::middleware::Next,
 ) -> axum::response::Response {
@@ -153,7 +154,9 @@ async fn error_pages(
 
 /// Headers every response gets. Pages set their own CSP; anything else (SVG, JSON,
 /// fonts) gets a locked-down one, so an SVG opened directly can't run script.
-async fn security_headers(mut res: axum::response::Response) -> axum::response::Response {
+pub(crate) async fn security_headers(
+    mut res: axum::response::Response,
+) -> axum::response::Response {
     use axum::http::{HeaderValue, header};
     let h = res.headers_mut();
     h.insert(
@@ -202,6 +205,14 @@ pub async fn purge(db: &PgPool, now: i64) -> Result<u64, sqlx::Error> {
         .await?;
     sqlx::query("DELETE FROM login_mail WHERE sent_at < $1")
         .bind(now - 3600)
+        .execute(db)
+        .await?;
+    sqlx::query("DELETE FROM admin_session WHERE expires_at < $1")
+        .bind(now)
+        .execute(db)
+        .await?;
+    sqlx::query("DELETE FROM admin_log WHERE at < $1")
+        .bind(now - 365 * 24 * 3600)
         .execute(db)
         .await?;
     // Anonymous accounts that never made, joined or opened a gift in 30 days: nothing to keep.

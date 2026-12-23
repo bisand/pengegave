@@ -1,0 +1,44 @@
+# The admin pages (src/admin.rs), for the tailnet only: https://pengegave-admin.<tailnet>.ts.net.
+# The same pods as the app, on a port the public Service and Ingress do not know about.
+#
+# The Tailscale operator runs a proxy for this Ingress (tag:glugg-ingress, as glugg-admin and
+# grafana). It ends TLS and tells the app who connects; ADMIN_TAILNET_USERS in app.yaml says
+# who may. Never add the annotation tailscale.com/funnel: it puts the pages on the internet.
+apiVersion: v1
+kind: Service
+metadata:
+  name: admin
+spec:
+  selector: { app: pengegave }
+  ports: [{ name: admin, port: 80, targetPort: admin }]
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: admin
+spec:
+  ingressClassName: tailscale
+  defaultBackend:
+    service: { name: admin, port: { name: admin } }
+  tls:
+    - hosts: [pengegave-admin]
+---
+# The tenant's policy (bisand/hetzner) lets in Traefik and the platform, not Tailscale's proxies.
+# Only this Ingress' own proxy, and only to the admin port.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: admin-from-tailscale
+spec:
+  podSelector:
+    matchLabels: { app: pengegave }
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels: { kubernetes.io/metadata.name: tailscale }
+          podSelector:
+            matchLabels:
+              tailscale.com/parent-resource-ns: pengegave
+              tailscale.com/parent-resource: admin
+      ports: [{ port: admin, protocol: TCP }]

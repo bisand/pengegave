@@ -368,7 +368,7 @@ pub(crate) fn kroner(n: i64) -> String {
 // ---------- assets ----------
 
 /// Fraunces 72pt Soft (OFL, static/fonts/OFL.txt): the card's typeface, on the page too.
-async fn font(Path(file): Path<String>, req: HeaderMap) -> Response {
+pub(crate) async fn font(Path(file): Path<String>, req: HeaderMap) -> Response {
     const FONTS: [(&str, &[u8]); 3] = [
         ("Fraunces72ptSoft-Regular.otf", crate::design::FONT_REGULAR),
         ("Fraunces72ptSoft-Italic.otf", crate::design::FONT_ITALIC),

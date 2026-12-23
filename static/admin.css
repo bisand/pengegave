@@ -1,0 +1,114 @@
+/* The admin pages (src/admin.rs). Colours are design::THEMES, appended by the server. */
+@font-face{font-family:"Fraunces 72pt Soft";font-weight:600;src:url(/fonts/Fraunces72ptSoft-SemiBold.otf) format("opentype");font-display:swap}
+*{box-sizing:border-box}
+body{margin:0;min-height:100vh;background:var(--papp);color:var(--blekk);font:1rem/1.5 system-ui,sans-serif;display:grid;grid-template:auto 1fr/100%}
+h1,.merke{font-family:"Fraunces 72pt Soft",serif;font-weight:600;line-height:1.2}
+h1{font-size:1.9rem;margin:0 0 1.25rem;overflow-wrap:anywhere}
+h2{font-size:1rem;margin:0 0 .75rem}
+a{color:inherit;text-underline-offset:.2em;text-decoration-color:var(--kant)}
+a:hover{text-decoration-color:currentColor}
+:focus-visible{outline:3px solid var(--blekk);outline-offset:2px;border-radius:6px}
+.dempet,small{color:var(--dempet)}
+.skjult{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+.hopp{position:absolute;left:-99rem;padding:.6rem 1rem;background:var(--lapp);z-index:1}
+.hopp:focus{left:.5rem;top:.5rem}
+
+/* menu: a bar on small screens, a column on wide ones */
+body>header{display:flex;flex-wrap:wrap;align-items:center;gap:.25rem 1rem;padding:.75rem 1rem;background:var(--lapp);border-bottom:1px solid color-mix(in srgb,var(--kant) 35%,transparent)}
+.merke{font-size:1.3rem;text-decoration:none;margin:0}
+.merke small{font:600 .8rem system-ui,sans-serif}
+body>header nav{order:3;width:100%;display:flex;overflow-x:auto;gap:.25rem}
+body>header nav a{padding:.6rem .85rem;border-radius:10px;text-decoration:none;white-space:nowrap}
+body>header nav a:hover{background:var(--papp)}
+body>header nav a[aria-current]{background:var(--band);color:var(--knapptekst);font-weight:600}
+body>header form{margin-left:auto}
+main{padding:1.5rem 1rem 3rem;width:100%;max-width:76rem;min-width:0}
+@media (min-width:60rem){
+  body:has(>header){grid-template:1fr/14rem minmax(0,1fr)}
+  body>header{flex-direction:column;align-items:stretch;flex-wrap:nowrap;gap:1.25rem;padding:1.5rem 1rem;border:0;border-right:1px solid color-mix(in srgb,var(--kant) 35%,transparent);position:sticky;top:0;height:100vh}
+  body>header .merke{padding:0 .85rem}
+  body>header nav{order:0;flex-direction:column;overflow:visible}
+  body>header form{margin:auto 0 0}
+  main{padding:2rem 2.5rem 4rem}
+}
+
+.flate{background:var(--lapp);border-radius:14px;padding:1.25rem;margin-bottom:1rem;min-width:0}
+.smal{max-width:28rem}
+.par{display:grid;gap:0 1rem;grid-template-columns:repeat(auto-fit,minmax(min(100%,20rem),1fr));align-items:start}
+.par>.flate{height:calc(100% - 1rem)}
+.tavle{display:grid;gap:1rem;grid-template-columns:repeat(auto-fit,minmax(9.5rem,1fr));margin-bottom:1rem}
+.tall{display:grid;align-content:start;gap:.15rem;background:var(--lapp);border-radius:14px;padding:1rem 1.25rem;text-decoration:none}
+.tall:hover{box-shadow:inset 0 0 0 2px var(--kant)}
+.tall strong{font-size:2.1rem;line-height:1.15;font-weight:600}
+
+/* charts */
+.graf{display:block;width:100%;height:auto;overflow:visible}
+.graf text{font:500 10px system-ui,sans-serif;fill:var(--blekk)}
+.graf .akse{fill:var(--dempet);font-weight:400}
+.linje{stroke:color-mix(in srgb,var(--kant) 60%,transparent);fill:none}
+.dag rect{fill:transparent}
+.dag path{fill:var(--band)}
+.dag text{opacity:0;pointer-events:none;paint-order:stroke;stroke:var(--lapp);stroke-width:4px;stroke-linejoin:round}
+.dag:hover text{opacity:1}
+.dag:hover rect{fill:color-mix(in srgb,var(--kant) 20%,transparent)}
+
+/* tables */
+.rull{overflow-x:auto;position:relative}
+table{width:100%;border-collapse:collapse;font-size:.95rem}
+th{text-align:left;font-weight:500;color:var(--dempet);font-size:.85rem}
+th,td{padding:.6rem .75rem .6rem 0;border-bottom:1px solid color-mix(in srgb,var(--kant) 30%,transparent);vertical-align:top}
+tr:last-child td{border-bottom:0}
+tbody tr:hover{background:color-mix(in srgb,var(--kant) 10%,transparent)}
+.tal,.tid{font-variant-numeric:tabular-nums;white-space:nowrap}
+td form{margin:0}
+code{font-size:.85em;overflow-wrap:anywhere}
+.tom{color:var(--dempet);margin:0}
+.blad{text-align:center}
+.blad a{display:inline-block;padding:.6rem 1.25rem}
+.sti{margin:0 0 .25rem}
+
+.merkelapp{display:inline-block;padding:.05rem .55rem;border-radius:99px;font-size:.85rem;white-space:nowrap;box-shadow:inset 0 0 0 1px var(--kant)}
+.merkelapp.opened{background:var(--sol);color:var(--pa-sol);box-shadow:none}
+.merkelapp.sent{background:var(--gronn);color:var(--pa-gronn);box-shadow:none}
+.merkelapp.admin{background:var(--natt);color:var(--pa-natt);box-shadow:none}
+.merkelapp.cancelled{color:var(--dempet)}
+
+dl{margin:0}
+dl div{display:grid;grid-template-columns:9rem minmax(0,1fr);gap:.75rem;padding:.4rem 0}
+dt{color:var(--dempet)}
+dd{margin:0;overflow-wrap:anywhere}
+q{white-space:pre-line;quotes:"«" "»"}
+
+/* forms */
+input,select,textarea{font:inherit;color:inherit;background:var(--papp);border:1px solid var(--kant);border-radius:10px;padding:.6rem .75rem;width:100%;min-height:2.75rem}
+label{display:block;font-weight:500;margin:.75rem 0 .25rem}
+.knapp{font:600 1rem system-ui,sans-serif;min-height:2.75rem;padding:.6rem 1.25rem;border:0;border-radius:10px;background:var(--band);color:var(--knapptekst);cursor:pointer}
+.knapp:hover{filter:brightness(1.08)}
+.knapp.fare{background:var(--fare);color:var(--pa-fare)}
+.knapp.lett{background:none;color:inherit;box-shadow:inset 0 0 0 1px var(--kant)}
+.skjema .knapp,.inngang .knapp{margin-top:1rem}
+.lenke{font:inherit;color:inherit;background:none;border:0;padding:.35rem .85rem;margin:-.35rem 0;cursor:pointer;text-decoration:underline;text-decoration-color:var(--kant);text-underline-offset:.2em}
+td .lenke{padding:.35rem 0}
+.filter{display:flex;flex-wrap:wrap;gap:.75rem;justify-content:space-between;margin-bottom:1rem}
+.filter nav{display:flex;flex-wrap:wrap;gap:.25rem}
+.filter nav a{padding:.6rem .85rem;border-radius:10px;text-decoration:none}
+.filter nav a:hover{background:var(--lapp)}
+.filter nav a[aria-current]{background:var(--lapp);font-weight:600;box-shadow:inset 0 0 0 1px var(--kant)}
+.filter form{display:flex;gap:.5rem;flex:1 1 16rem;max-width:26rem}
+summary{cursor:pointer;padding:.6rem 0}
+.sikker{border-top:1px solid color-mix(in srgb,var(--kant) 30%,transparent)}
+.skjema+.sikker{margin-top:1.25rem}
+.sikker p{margin:.25rem 0 .75rem}
+.sikker form{margin-bottom:1rem}
+.melding,.feil{padding:.75rem 1rem;border-radius:10px;margin:0 0 1rem}
+.melding{background:var(--gronn);color:var(--pa-gronn)}
+.feil{background:var(--fare);color:var(--pa-fare)}
+
+.inngang{max-width:24rem;margin:auto;padding:1.5rem;grid-row:1/-1}
+.inngang .merke{font-size:2rem;margin-bottom:1.5rem}
+
+.drakter{display:grid;gap:.75rem;grid-template-columns:repeat(auto-fill,minmax(10rem,1fr))}
+.drakt{font:600 1rem system-ui,sans-serif;min-height:4rem;display:flex;align-items:center;gap:.75rem;padding:.75rem 1rem;border-radius:14px;border:1px solid var(--kant);background:var(--lapp);color:var(--blekk);cursor:pointer}
+.drakt:not(.app){text-transform:capitalize}
+.drakt i{width:1.5rem;height:1.5rem;border-radius:50%;background:var(--band);flex:none}
+.drakt[aria-pressed]{outline:3px solid var(--blekk);outline-offset:-3px}
