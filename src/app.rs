@@ -292,7 +292,7 @@ og vi flytter aldri penger.</p>\
 <li>For å hindre at noen fyller en innboks med koder, husker vi i én time hvor mange koder \
 som er sendt til en adresse, som den samme kodede verdien.</li></ul>\
 <h2>Hvor</h2>\
-<p>Opplysningene ligger på servere hos Hetzner i Falkenstein i Tyskland.</p>\
+<p>Opplysningene ligger på servere hos Hetzner i Helsinki i Finland.</p>\
 <h2>Grunnlag og rettigheter</h2>\
 <p>Vi behandler opplysningene for å levere tjenesten du ber om (personvernforordningen artikkel 6 nr. 1 \
 bokstav b). Du kan be om innsyn, retting og sletting. Du sletter kontoen og alle gavene dine selv under \
