@@ -37,4 +37,4 @@ images:
   # Never a moving tag. CI pushes sha-<short> on every main build.
   - name: pengegave
     newName: ghcr.io/bisand/pengegave
-    newTag: sha-d8c021d
+    newTag: sha-93c1335
