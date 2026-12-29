@@ -14,6 +14,9 @@ metadata:
   name: postgres
 spec:
   instances: 2
+  # Existing clusters keep the image they were created with. Pin 18.7
+  # (security release) in the same system-trixie flavour the cluster runs.
+  imageName: ghcr.io/cloudnative-pg/postgresql:18.7-system-trixie
   # Ubuntu 26.04's AppArmor stops Postgres' processes signalling each other.
   podSecurityContext:
     runAsNonRoot: true
